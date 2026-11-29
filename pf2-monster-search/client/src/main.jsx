@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import ReactMarkdown from 'react-markdown';
 import SwaggerUI from 'swagger-ui-react';
@@ -149,8 +150,29 @@ async function copyTextToClipboard(text) {
   textarea.remove();
 }
 
+function placeContextMenu(x, y, width, height) {
+  const pad = 8;
+  const maxLeft = window.innerWidth - width - pad;
+  const maxTop = window.innerHeight - height - pad;
+  let left = Math.min(Math.max(pad, x), Math.max(pad, maxLeft));
+  let top = y;
+  if (top + height > window.innerHeight - pad) {
+    const above = y - height;
+    top = above >= pad ? above : Math.max(pad, maxTop);
+  }
+  return { left, top };
+}
+
 function RowContextMenu({ x, y, items, onClose, zIndex }) {
   const menuRef = useRef(null);
+  const [pos, setPos] = useState(null);
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setPos(placeContextMenu(x, y, width, height));
+  }, [x, y, items]);
 
   useEffect(() => {
     function onPointerDown(event) {
@@ -173,11 +195,16 @@ function RowContextMenu({ x, y, items, onClose, zIndex }) {
     };
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       ref={menuRef}
       className="rowContextMenu"
-      style={{ left: x, top: y, zIndex }}
+      style={{
+        left: pos?.left ?? x,
+        top: pos?.top ?? y,
+        zIndex,
+        visibility: pos ? 'visible' : 'hidden'
+      }}
       role="menu"
     >
       {items.map((item) => (
@@ -190,7 +217,8 @@ function RowContextMenu({ x, y, items, onClose, zIndex }) {
           {item.label}
         </button>
       ))}
-    </div>
+    </div>,
+    document.body
   );
 }
 

@@ -54,7 +54,18 @@ async function embeddedImage(file) {
 }
 
 function chipText(value) {
-  return String(value ?? "").replace(/^(?:Creature|Item)\s+[-+]?\d+\s*,?\s*/i, "").split(/,\s*/).map((part) => part.trim()).filter((part) => part && !/^Recall$/i.test(part) && !/^Knowledge$/i.test(part) && !/^Recall Knowledge/i.test(part));
+  const seen = new Set();
+  return String(value ?? "")
+    .replace(/^(?:Creature|Item)\s+[-+]?\d+\s*,?\s*/i, "")
+    .split(/,\s*/)
+    .map((part) => part.trim())
+    .filter((part) => {
+      if (!part || /^Recall$/i.test(part) || /^Knowledge$/i.test(part) || /^Recall Knowledge/i.test(part)) return false;
+      const key = part.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 function styledUnits(fragments) {
@@ -263,6 +274,10 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     for (const [index, raw] of traits.entries()) {
       const label = raw.toUpperCase();
       const chipWidth = Math.max(31, label.length * 11 * 0.68 + 13);
+      if (x > left && x + chipWidth > topRight) {
+        x = left;
+        y += 24;
+      }
       content.push("<rect x=\"" + x + "\" y=\"" + (y - 16) + "\" width=\"" + chipWidth + "\" height=\"19\" fill=\"" + CHIP_COLORS[index % CHIP_COLORS.length] + "\" />");
       content.push(textNode({ x: x + 6, y, text: label, size: 11, weight: "700", fill: "#fffdf7" }));
       x += chipWidth + 4;

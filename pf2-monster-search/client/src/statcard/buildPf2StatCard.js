@@ -24,8 +24,17 @@ function cardModel(monster) {
   const prepared = { ...monster, RawMD: withCreatureHeading(monster) };
   const model = apiStatCardModel(prepared);
   const raw = rawMdStatCardModel(prepared.RawMD, prepared.Name || prepared.name);
-  const traits = [...new Set([...(raw.traits || []), ...(model.traits || [])])]
-    .filter((trait) => trait.toLowerCase() !== 'common');
+  const seen = new Set();
+  const traits = [];
+  for (const value of [...(raw.traits || []), ...(model.traits || [])]) {
+    String(value ?? '').split(/[,;]/).forEach((part) => {
+      const trait = part.replace(/\*/g, '').trim();
+      const key = trait.toLowerCase();
+      if (!trait || key === 'common' || seen.has(key)) return;
+      seen.add(key);
+      traits.push(trait);
+    });
+  }
   return {
     ...model,
     name: model.name || prepared.Name || 'Creature',

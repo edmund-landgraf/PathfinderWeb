@@ -140,6 +140,7 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
   let source = "";
   let beforeSource = true;
   let pending = null;
+  let broke = false;
 
   function flush() {
     if (!pending) return;
@@ -155,7 +156,16 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
       flush();
       continue;
     }
-    if (!line.trim()) continue;
+    if (!line.trim()) {
+      broke = true;
+      continue;
+    }
+    if (broke && pending && !/^\s*-\s+/.test(line) && !/^\s*\*\*/.test(line)) {
+      flush();
+      broke = false;
+      continue;
+    }
+    broke = false;
     const bullet = beforeSource && line.match(/^\s*-\s+(.+)$/);
     if (bullet) {
       traits.push(titleCase(cleanInline(bullet[1])));
