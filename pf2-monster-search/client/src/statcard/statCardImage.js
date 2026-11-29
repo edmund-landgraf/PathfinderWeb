@@ -245,7 +245,9 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const artData = await embeddedImage(artFile);
   const left = 18;
   const right = width - 18;
-  const artBounds = artData ? { x: width - 314, y: 18, width: 296, height: 202 } : null;
+  const isItem = /^Item\s/i.test(String(rows.find((row) => row.label === "Type")?.value ?? ""));
+  const itemArtSize = Math.min(226, Math.floor(width * 0.32));
+  const artBounds = artData ? (isItem ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
   const typeRow = rows.find((row) => row.label === "Type");
   const creatureType = String(typeRow?.value ?? "").match(/\b(?:Creature|Item)\s+[-+]?\d+\b/i)?.[0] ?? "";
@@ -290,12 +292,17 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
 
   for (const row of bodyRows) {
     const rowRight = artBounds && y < artBounds.y + artBounds.height + 8 ? topRight : right;
+    if (row.kind === "item-activation") {
+      y += 6;
+      content.push(lineNode(left, y - 10, rowRight));
+      y += 8;
+    }
     if (["abilities", "ac", "speed"].includes(row.kind)) {
       content.push(lineNode(left, y - 8, rowRight));
       y += 12;
     }
     const firstIndent = 0;
-    const continuationIndent = row.kind === "ability" ? ABILITY_BODY_INDENT : 26;
+    const continuationIndent = row.kind === "item-prose" ? 0 : row.kind.startsWith("item-") ? 12 : row.kind === "ability" ? ABILITY_BODY_INDENT : 26;
     const lineWidth = rowRight - left - Math.max(firstIndent, continuationIndent);
     const lines = wrapUnits(styledUnits(rowFragments(row)), lineWidth, BODY_SIZE, widthOf);
     for (let index = 0; index < lines.length; index += 1) {
@@ -303,6 +310,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
       y += BODY_LINE_HEIGHT;
     }
     if (row.kind === "ability") y += 2;
+    if (row.kind === "item-prose") y += 5;
     if (row.kind === "speed") {
       content.push(lineNode(left, y - 7, right));
       y += 10;
