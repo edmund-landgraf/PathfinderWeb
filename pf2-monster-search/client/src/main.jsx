@@ -2495,6 +2495,9 @@ function EquipmentPage({ onNavigate }) {
       <EquipmentModal
         item={selectedEquipment}
         onClose={() => setSelectedEquipment(null)}
+        onArtUploaded={(imageUrl) => {
+          setSelectedEquipment((prev) => (prev ? { ...prev, ImageUrl: imageUrl } : prev));
+        }}
       />
     )}
     {adminEnabled && isAddUserEquipmentOpen && (
@@ -2560,6 +2563,12 @@ function getMonsterImageUrl(monster, variant = 'thumb') {
 
 function isUserGeneratedMonster(monster) {
   return monster?.SourceType === 'my monsters' || monster?.ContentType === 'user generated';
+}
+
+function isUserGeneratedEquipment(item) {
+  if (item?.ContentType === 'user generated') return true;
+  const id = Number(item?.EquipmentId);
+  return Number.isInteger(id) && id < 0;
 }
 
 function getUserMonsterId(monster) {
@@ -4677,7 +4686,7 @@ function ModalArt({ imageUrl, fallbackUrl = '', alt, fallbackIcon, onImageOpen, 
     setMenu({ x: event.clientX, y: event.clientY });
   }
 
-  if (!artEnabled) {
+  if (!artEnabled && !(canUpload && onEmptyClick)) {
     return <div className="modal-no-art" aria-hidden="true" />;
   }
 
@@ -5396,9 +5405,11 @@ function EquipmentDirectPage({ equipmentId, onNavigate }) {
   );
 }
 
-function EquipmentModal({ item, onClose }) {
+function EquipmentModal({ item, onClose, onArtUploaded }) {
+  const { artCanUpload } = useArt();
   const [isMDPopoutOpen, setIsMDPopoutOpen] = useState(false);
   const [isImagePopoutOpen, setIsImagePopoutOpen] = useState(false);
+  const [isArtUploadOpen, setIsArtUploadOpen] = useState(false);
   const modalRef = useRef(null);
   const { rawMD, normalFields, rawFields } = splitEntityFields(item);
   const { descriptionMD, bodyMD } = useMemo(() => {
@@ -5409,10 +5420,12 @@ function EquipmentModal({ item, onClose }) {
     };
   }, [rawMD]);
   const imageUrl = getCaseInsensitiveField(item, 'ImageUrl') ?? '';
+  const canUploadArt = artCanUpload && isUserGeneratedEquipment(item);
 
   useEffect(() => {
     setIsMDPopoutOpen(false);
     setIsImagePopoutOpen(false);
+    setIsArtUploadOpen(false);
     modalRef.current?.scrollTo(0, 0);
   }, [item.EquipmentId]);
 
@@ -5421,8 +5434,26 @@ function EquipmentModal({ item, onClose }) {
     isMDPopoutOpen,
     setIsMDPopoutOpen,
     isImagePopoutOpen,
-    setIsImagePopoutOpen
+    setIsImagePopoutOpen,
+    isArtUploadOpen,
+    setIsArtUploadOpen
   });
+
+  async function uploadItemArt(imageDataUrl) {
+    const userEquipmentId = Math.abs(Number(item.EquipmentId));
+    if (!userEquipmentId) throw new Error('Could not determine custom item id.');
+
+    const res = await fetchApi(`/api/user-equipment/${userEquipmentId}/image`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageDataUrl })
+    });
+    if (!res.ok) throw new Error(await readApiError(res));
+    const data = await res.json();
+    const nextUrl = cacheBustImageUrl(data.imageUrl || `/api/user-equipment/${userEquipmentId}/image/thumb`);
+    onArtUploaded?.(nextUrl);
+    setIsArtUploadOpen(false);
+  }
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -5436,6 +5467,9 @@ function EquipmentModal({ item, onClose }) {
               alt={item.Name}
               fallbackIcon={<Package />}
               onImageOpen={() => setIsImagePopoutOpen(true)}
+              canUpload={canUploadArt}
+              canReplace={canUploadArt}
+              onEmptyClick={() => setIsArtUploadOpen(true)}
             />
 
             <div>
@@ -5510,6 +5544,15 @@ function EquipmentModal({ item, onClose }) {
           isImagePopoutOpen={isImagePopoutOpen}
           onCloseImage={() => setIsImagePopoutOpen(false)}
         />
+
+        {isArtUploadOpen && (
+          <ArtUploadModal
+            monsterName={item.Name}
+            replacing={Boolean(imageUrl)}
+            onClose={() => setIsArtUploadOpen(false)}
+            onUpload={uploadItemArt}
+          />
+        )}
       </div>
     </div>
   );

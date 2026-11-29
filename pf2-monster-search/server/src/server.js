@@ -106,8 +106,8 @@ function isArtEnabled(req) {
   return Boolean(art.getArtSession(req));
 }
 
-// Admin may always upload (official art only via this path); art-password sessions
-// may only fill EMPTY official art, and only while art is locked (enforced in src/art/).
+// Admin or an art-password session may upload creature and custom-item art
+// while public art is off (enforced in src/art/).
 function isArtUploadAllowed(req) {
   return isAdminEnabled(req) || (!artGloballyEnabled() && Boolean(art.getArtSession(req)));
 }
@@ -150,7 +150,7 @@ function recordUnlockFailure(res, ip, kind, limiter) {
 
 const monsterImageCache = createMonsterImageCache();
 
-// Art guardrails (versioned art passwords, fill-empty-only, audit, review queue). See src/art/.
+// Art guardrails (versioned art passwords, audit, review queue). See src/art/.
 const art = createArtGuardrails({
   env: process.env,
   sql,
@@ -3842,7 +3842,10 @@ async function sendUserEquipmentImage(req, res, { cacheControl }) {
 
 const userEquipmentImageUpload = art.uploadHandler('user-equipment');
 app.put('/api/user-equipment/:userEquipmentId/image', (req, res) => {
-  if (rejectAdminIfLocked(req, res)) return;
+  if (!isArtUploadAllowed(req)) {
+    res.status(401).json({ error: 'Art or admin unlock required.' });
+    return;
+  }
   return userEquipmentImageUpload(req, res);
 });
 
