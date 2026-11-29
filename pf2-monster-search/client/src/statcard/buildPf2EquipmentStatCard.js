@@ -39,7 +39,7 @@ export function parseItemMarkup(raw) {
   let pending = null;
   function flush() {
     if (!pending) return;
-    const value = cleanStatText(pending.parts.join(' '));
+    const value = cleanStatText(pending.parts.join(' ').replace(/;\s*$/, ''));
     if (value) {
       if (pending.kind === 'field') fields[pending.label.toLowerCase()] = value;
       else bodyRows.push({ label: pending.label, value, kind: pending.kind });
@@ -48,10 +48,12 @@ export function parseItemMarkup(raw) {
   }
   // Split only recognized bold labels, so emphasis inside ordinary prose is preserved.
   const lines = String(raw ?? '').replace(/\r/g, '')
-    .replace(/([^\n])\s*;?\s*(?=\*\*(?:Price|Bulk|Usage|Hands|Frequency|Trigger|Requirements|Effect)\*\*)/gi, '$1\n')
+    .replace(/([^\n])[^\S\n]*;?[^\S\n]*(?=\*\*(?:Price|Bulk|Usage|Hands|Frequency|Trigger|Requirements|Effect)\*\*)/gi, '$1\n')
     .split('\n');
   for (const line of lines) {
     if (/^\s*---\s*$/.test(line) || /^\s*#\s+/.test(line)) { flush(); continue; }
+    const itemHeading = line.match(/^\s*Item\s+(\d+)\s*$/i);
+    if (itemHeading) { flush(); fields.item = itemHeading[1]; continue; }
     if (!line.trim()) { flush(); continue; }
     const bold = line.match(/^\s*\*\*([^*]+)\*\*\s*(.*)$/);
     if (bold) {
