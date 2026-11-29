@@ -2446,6 +2446,7 @@ function EquipmentPage({ onNavigate }) {
             <table>
               <thead>
                 <tr>
+                  <th>Art</th>
                   {equipmentColumns.map(([key, label]) => (
                     <th key={key} onClick={() => changeSort(key)}>
                       {label}
@@ -2469,6 +2470,9 @@ function EquipmentPage({ onNavigate }) {
                     className={selected?.EquipmentId === row.EquipmentId ? 'selected' : ''}
                     title="Double-click to open full equipment details"
                   >
+                    <td className="artCell">
+                      <MonsterArtThumbnail imageUrl={row.ImageUrl} alt={row.Name || ''} />
+                    </td>
                     {equipmentColumns.map(([key]) => (
                       <td key={key} title={row[key] ?? ''}>
                         {String(row[key] ?? '')}
@@ -2479,7 +2483,7 @@ function EquipmentPage({ onNavigate }) {
 
                 {!loading && rows.length === 0 && (
                   <tr>
-                    <td colSpan={equipmentColumns.length} className="empty">
+                    <td colSpan={equipmentColumns.length + 1} className="empty">
                       No results.
                     </td>
                   </tr>
@@ -2497,6 +2501,12 @@ function EquipmentPage({ onNavigate }) {
         onClose={() => setSelectedEquipment(null)}
         onArtUploaded={(imageUrl) => {
           setSelectedEquipment((prev) => (prev ? { ...prev, ImageUrl: imageUrl } : prev));
+          setRows((prev) => prev.map((row) => (
+            row.EquipmentId === selectedEquipment.EquipmentId ? { ...row, ImageUrl: imageUrl } : row
+          )));
+          setSelected((prev) => (
+            prev?.EquipmentId === selectedEquipment.EquipmentId ? { ...prev, ImageUrl: imageUrl } : prev
+          ));
         }}
       />
     )}
