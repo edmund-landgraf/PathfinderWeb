@@ -133,13 +133,11 @@ export function createArtGuardrails(opts) {
         tx = new sql.Transaction(p);
         await tx.begin();
         const prev = await readCurrentArt(new sql.Request(tx), type, id);
-        // Canon art may be replaced by an art-password session. User-generated art stays fill-empty-only.
-        if (!admin && type !== 'monster' && prev.image) {
+        // Art-password sessions may replace creature art. User equipment stays fill-empty-only.
+        if (!admin && type === 'user-equipment' && prev.image) {
           await tx.rollback(); tx = null;
           return res.status(409).json({
-            error: type === 'user-equipment'
-              ? 'This item already has art. Replacing art requires admin.'
-              : 'This creature already has art. Replacing art requires admin.'
+            error: 'This item already has art. Replacing art requires admin.'
           });
         }
         await writeArt(new sql.Request(tx), sql, type, id, { image: image.buffer, contentType: image.contentType, rowExists: prev.rowExists });

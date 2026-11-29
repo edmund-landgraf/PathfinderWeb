@@ -193,8 +193,7 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
     ['PATCH', '/api/user-monsters/1', { hp: 40 }],
     ['PATCH', '/api/user-monsters/1/name', { name: 'Probe' }],
     ['DELETE', '/api/user-monsters/1/image'],
-    ['DELETE', '/api/user-monsters/1'],
-    ['PUT', '/api/user-monsters/1/image', { imageDataUrl: 'data:image/png;base64,AA==' }]
+    ['DELETE', '/api/user-monsters/1']
   ];
 
   for (const [method, path, body] of writes) {
@@ -214,6 +213,12 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
   const canonArt = await request(port, '/api/monsters/1/image', { method: 'PUT', ip: '203.0.113.33', body: canonBody, cookie: artCookie });
   assert.notEqual(canonArt.response.status, 401);
   assert.notEqual(canonArt.response.status, 403);
+
+  const userArtAnon = await request(port, '/api/user-monsters/1/image', { method: 'PUT', ip: '203.0.113.34', body: canonBody });
+  assert.equal(userArtAnon.response.status, 401);
+  const userArt = await request(port, '/api/user-monsters/1/image', { method: 'PUT', ip: '203.0.113.35', body: canonBody, cookie: artCookie });
+  assert.notEqual(userArt.response.status, 401);
+  assert.notEqual(userArt.json?.error, 'Admin unlock required.');
 
   const wrong = 'not-the-admin-secret';
   for (let attempt = 1; attempt <= 5; attempt += 1) {

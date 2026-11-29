@@ -3653,11 +3653,13 @@ async function sendUserMonsterImage(req, res, { cacheControl }) {
   }
 }
 
-// Custom creatures are admin-only (PR #1); the upload itself still goes through the
-// art guardrails for file checks, re-encode and audit. See src/art/index.js.
+// User-generated creature art uses the same art-password (or admin) gate as canon art.
 const userMonsterImageUpload = art.uploadHandler('user-monster');
 app.put('/api/user-monsters/:userMonsterId/image', (req, res) => {
-  if (rejectAdminIfLocked(req, res)) return;
+  if (!isArtUploadAllowed(req)) {
+    res.status(401).json({ error: 'Art or admin unlock required.' });
+    return;
+  }
   return userMonsterImageUpload(req, res);
 });
 

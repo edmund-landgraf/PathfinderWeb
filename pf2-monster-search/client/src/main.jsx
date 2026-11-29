@@ -4991,7 +4991,7 @@ function MonsterModal({ monster, onClose, onArtUploaded }) {
               fallbackIcon={<ImageIcon />}
               onImageOpen={() => setIsImagePopoutOpen(true)}
               canUpload={artCanUpload}
-              canReplace={adminEnabled || (artCanUpload && !isUserGeneratedMonster(monster))}
+              canReplace={adminEnabled || artCanUpload}
               onEmptyClick={() => setIsArtUploadOpen(true)}
             />
 
