@@ -33,36 +33,44 @@ function addRow(rows, label, value, kind = 'field') {
 // A blackened copper pendant...
 const MARKUP_FIELDS = /^(Item|Traits|Price|Bulk|Usage|Hands|Activate|Damage|AC|Hardness|HP)$/i;
 
-function parseItemMarkup(raw) {
-  const lines = String(raw ?? '').replace(/\r/g, '').split('\n');
+export function parseItemMarkup(raw) {
   const fields = {};
-  const prose = [];
-  let open = null;
-
-  function close() {
-    if (!open) return;
-    const value = cleanStatText(open.value);
-    if (value) fields[open.label.toLowerCase()] = value;
-    open = null;
+  const bodyRows = [];
+  let pending = null;
+  function flush() {
+    if (!pending) return;
+    const value = cleanStatText(pending.parts.join(' ').replace(/;\s*$/, ''));
+    if (value) {
+      if (pending.kind === 'field') fields[pending.label.toLowerCase()] = value;
+      else bodyRows.push({ label: pending.label, value, kind: pending.kind });
+    }
+    pending = null;
   }
-
+  // Split only recognized bold labels, so emphasis inside ordinary prose is preserved.
+  const lines = String(raw ?? '').replace(/\r/g, '')
+    .replace(/([^\n])[^\S\n]*;?[^\S\n]*(?=\*\*(?:Price|Bulk|Usage|Hands|Frequency|Trigger|Requirements|Effect)\*\*)/gi, '$1\n')
+    .split('\n');
   for (const line of lines) {
-    if (/^\s*---\s*$/.test(line) || /^\s*#\s+/.test(line)) continue;
-    if (!line.trim()) {
-      close();
-      continue;
-    }
+    if (/^\s*---\s*$/.test(line) || /^\s*#\s+/.test(line)) { flush(); continue; }
+    const itemHeading = line.match(/^\s*Item\s+(\d+)\s*$/i);
+    if (itemHeading) { flush(); fields.item = itemHeading[1]; continue; }
+    if (!line.trim()) { flush(); continue; }
     const bold = line.match(/^\s*\*\*([^*]+)\*\*\s*(.*)$/);
-    if (bold && MARKUP_FIELDS.test(bold[1].trim())) {
-      close();
-      open = { label: bold[1].trim(), value: bold[2] || '' };
-      continue;
+    if (bold) {
+      const label = bold[1].trim();
+      const activation = /^Activate(?:\s*[-—–:]\s*.+)?$/i.test(label);
+      const detail = /^(Frequency|Trigger|Requirements|Effect)$/i.test(label);
+      if (activation || detail || MARKUP_FIELDS.test(label)) {
+        flush();
+        pending = { label, parts: [bold[2]], kind: activation ? 'item-activation' : detail ? 'item-detail' : 'field' };
+        continue;
+      }
     }
-    if (open) open.value = `${open.value} ${line.trim()}`;
-    else prose.push(line.trim());
+    if (!pending) pending = { label: '', parts: [], kind: 'item-prose' };
+    pending.parts.push(line.trim());
   }
-  close();
-  return { fields, prose: cleanStatText(prose.join(' ')) };
+  flush();
+  return { fields, bodyRows };
 }
 
 function traitList(value) {
@@ -72,7 +80,7 @@ function traitList(value) {
     .filter((part) => part && part.toLowerCase() !== 'common');
 }
 
-function equipmentModel(item) {
+export function equipmentModel(item) {
   const name = field(item, 'Name') || 'Item';
   const markup = parseItemMarkup(item?.RawMD ?? item?.rawMD ?? item?.Description ?? item?.Summary);
   const level = markup.fields.item ?? item?.Level ?? item?.level;
@@ -87,12 +95,11 @@ function equipmentModel(item) {
   addRow(rows, 'Bulk', markup.fields.bulk || field(item, 'BulkText') || field(item, 'BulkValue'));
   addRow(rows, 'Usage', markup.fields.usage || field(item, 'Usage'));
   addRow(rows, 'Hands', markup.fields.hands);
-  addRow(rows, 'Activate', markup.fields.activate);
   addRow(rows, 'Damage', markup.fields.damage || field(item, 'Damage'));
   addRow(rows, 'AC', markup.fields.ac || field(item, 'AC'));
   addRow(rows, 'Hardness', markup.fields.hardness || field(item, 'Hardness'));
   addRow(rows, 'HP', markup.fields.hp || field(item, 'HP'));
-  addRow(rows, '', markup.prose, 'ability');
+  rows.push(...markup.bodyRows);
   return {
     name,
     creature: levelLabel,
