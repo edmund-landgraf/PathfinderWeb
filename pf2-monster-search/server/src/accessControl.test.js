@@ -196,6 +196,39 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
   assert.equal(artAsAdmin.json.artUnlocked, false);
   assert.equal(artAsAdmin.json.adminUnlocked, false);
 
+  const staleThenValid = `${ADMIN_COOKIE}=admin.1.not-a-session; ${adminCookie}`;
+  const secondCookie = await request(port, '/api/config', { ip: '203.0.113.26', cookie: staleThenValid });
+  assert.equal(secondCookie.json.adminUnlocked, true);
+
+  const sessionPreview = await fetch(`http://127.0.0.1:${port}/api/user-monsters/preview`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-forwarded-for': '203.0.113.27',
+      authorization: `Bearer ${adminCookie.split('=')[1]}`
+    },
+    body: JSON.stringify({ name: 'Probe', password: ADMIN_PASSWORD, hp: 40 })
+  });
+  const sessionBody = await sessionPreview.json();
+  assert.equal(sessionPreview.status, 200);
+  assert.equal(sessionBody.name, 'Probe');
+  assert.equal(sessionBody.hp, 40);
+  assert.equal(JSON.stringify(sessionBody).includes(ADMIN_PASSWORD), false);
+
+  const passwordAsSession = await fetch(`http://127.0.0.1:${port}/api/user-monsters/preview`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-forwarded-for': '203.0.113.28',
+      authorization: `Bearer ${ADMIN_PASSWORD}`
+    },
+    body: JSON.stringify({ name: 'Probe', password: ADMIN_PASSWORD })
+  });
+  assert.equal(passwordAsSession.status, 401);
+  const passwordBody = await passwordAsSession.json();
+  assert.equal(passwordBody.code, 'AUTH_REQUIRED');
+  assert.equal(passwordBody.error, 'Admin unlock required.');
+
   const adminConfig = await request(port, '/api/config', { ip: '203.0.113.25', cookie: adminCookie });
   assert.equal(adminConfig.json.adminUnlocked, true);
   assert.equal(adminConfig.json.artUnlocked, false);

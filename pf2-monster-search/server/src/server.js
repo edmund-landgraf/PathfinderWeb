@@ -47,10 +47,10 @@ import {
   hideArtUrls,
   parsePage,
   passwordMatches,
+  requestHasUnlock,
   searchPayload,
   signUnlock,
-  trustProxySetting,
-  verifyUnlock
+  trustProxySetting
 } from './accessControl.js';
 
 dotenv.config({
@@ -125,7 +125,7 @@ function isArtUploadAllowed(req) {
 }
 
 function isAdminEnabled(req) {
-  return verifyUnlock(parseCookies(req)[ADMIN_COOKIE], 'admin', adminCookieSecret());
+  return requestHasUnlock(req, ADMIN_COOKIE, 'admin', adminCookieSecret());
 }
 
 function rejectArtIfLocked(req, res) {
@@ -149,7 +149,7 @@ function rejectArtUploadIfLocked(req, res) {
 
 function rejectAdminIfLocked(req, res) {
   if (isAdminEnabled(req)) return false;
-  res.status(401).json({ error: 'Admin unlock required.' });
+  res.status(401).json({ error: 'Admin unlock required.', code: 'AUTH_REQUIRED' });
   return true;
 }
 

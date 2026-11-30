@@ -76,6 +76,42 @@ export function signUnlock(kind, secret, now = Date.now(), ttlMs = UNLOCK_TTL_MS
   return `${payload}.${sig}`;
 }
 
+export function cookieValues(header, name) {
+  const values = [];
+  for (const part of String(header || '').split(';')) {
+    const index = part.indexOf('=');
+    if (index === -1) continue;
+    const key = part.slice(0, index).trim();
+    if (key !== name) continue;
+    let value = part.slice(index + 1).trim();
+    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    try {
+      value = decodeURIComponent(value);
+    } catch {
+      // Keep the raw cookie value when it is not percent-encoded.
+    }
+    if (value) values.push(value);
+  }
+  return values;
+}
+
+export function bearerToken(header) {
+  const match = /^Bearer\s+(\S+)$/i.exec(String(header || '').trim());
+  if (!match) return '';
+  let value = match[1];
+  if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+  return value;
+}
+
+export function requestHasUnlock(req, cookieName, kind, secret) {
+  if (!secret) return false;
+  const headers = req?.headers || {};
+  const bearer = bearerToken(headers.authorization || headers.Authorization);
+  if (bearer && verifyUnlock(bearer, kind, secret)) return true;
+  const cookies = cookieValues(headers.cookie || headers.Cookie, cookieName);
+  return cookies.some((value) => verifyUnlock(value, kind, secret));
+}
+
 export function verifyUnlock(token, kind, secret, now = Date.now()) {
   if (!secret || !kind) return false;
 
