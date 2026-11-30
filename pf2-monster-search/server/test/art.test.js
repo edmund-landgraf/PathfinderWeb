@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
+import { createHash } from 'node:crypto';
+import { createArtGuardrails } from '../src/art/index.js';
 import { parseArtPasswords, matchArtPassword, signArtToken, verifyArtToken } from '../src/art/passwords.js';
 import { createRateLimiter } from '../src/art/rateLimit.js';
 import { sniffImageType, sanitizeImage, decodeUploadBody } from '../src/art/imageCheck.js';
@@ -84,4 +86,110 @@ test('decodeUploadBody ignores declared MIME', async () => {
   const b = await png();
   const buf = decodeUploadBody({ imageDataUrl: `data:image/svg+xml;base64,${b.toString('base64')}` }, LIMITS.maxBytes);
   assert.equal(sniffImageType(buf), 'image/png');
+});
+
+
+// Exercise the real handler with an in-memory SQL transaction double. SQL Server
+// locking itself is covered by the deployment integration check in the README.
+function customArtFixture({ deleted = false, zeroUpdate = false, auditFailure = false } = {}) {
+  let row = { HP: 28, RawMD: 'original stat block', Image: Buffer.from('old'), ImageContentType: 'image/png' };
+  const events = [];
+  let audit;
+  class Request {
+    constructor(tx) { this.tx = tx; this.params = {}; }
+    input(name, type, value) { this.params[name] = arguments.length === 2 ? type : value; return this; }
+    async query(statement) {
+      if (statement.includes("OBJECT_ID(N'pf2.ArtUpload'")) return {};
+      if (statement.startsWith('SELECT 1 AS ok')) return { recordset: [{ ok: 1 }] };
+      if (statement.includes('FROM pf2.UserMonster WITH (UPDLOCK, HOLDLOCK)')) {
+        assert.ok(this.tx?.active);
+        events.push('locked-read');
+        // A stat editor committed while the image was being prepared.
+        row.HP = 31;
+        row.RawMD = 'concurrent stat edit';
+        return { recordset: deleted ? [] : [{ Image: row.Image, ContentType: row.ImageContentType }] };
+      }
+      if (statement.startsWith('UPDATE pf2.UserMonster')) {
+        assert.ok(this.tx?.active);
+        assert.equal(statement, 'UPDATE pf2.UserMonster SET Image = @image, ImageContentType = @ct, UpdatedAt = SYSUTCDATETIME() WHERE UserMonsterId = @id;');
+        events.push('image-update');
+        if (zeroUpdate) return { rowsAffected: [0] };
+        this.tx.next = { ...row, Image: this.params.image, ImageContentType: this.params.ct };
+        return { rowsAffected: [1] };
+      }
+      if (statement.includes('INSERT INTO pf2.ArtUpload')) {
+        assert.ok(this.tx?.active);
+        events.push('audit');
+        if (auditFailure) throw new Error('fixture audit failure');
+        this.tx.audit = this.params;
+        return { rowsAffected: [1] };
+      }
+      throw new Error('Unexpected SQL: ' + statement);
+    }
+  }
+  class Transaction {
+    async begin() { this.active = true; events.push('begin'); }
+    async commit() { assert.ok(this.active); row = this.next; audit = this.audit; this.active = false; events.push('commit'); }
+    async rollback() { this.active = false; events.push('rollback'); }
+  }
+  const sql = { Request, Transaction, Int: 'int', MAX: 'max', Bit: 'bit', BigInt: 'bigint',
+    Char: () => 'char', NVarChar: () => 'nvarchar', VarBinary: () => 'varbinary' };
+  const guard = createArtGuardrails({
+    env: {}, sql, getPool: async () => ({ request: () => new Request() }),
+    isAdmin: () => true, parseCookies: () => ({}), startTimers: false,
+    onImageChanged: () => events.push('invalidate')
+  });
+  async function upload(body) {
+    const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return this; }, setHeader() {} };
+    await guard.uploadHandler('user-monster')({ params: { userMonsterId: '42' }, body, ip: '', get: () => '' }, response);
+    return response;
+  }
+  return { upload, events, row: () => row, audit: () => audit };
+}
+
+test('custom artwork changes only image fields, preserving an intervening stat edit and returning the committed digest', async () => {
+  const fixture = customArtFixture();
+  const res = await fixture.upload({ imageDataUrl: 'data:image/png;base64,' + (await png()).toString('base64') });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.targetId, 42);
+  assert.equal(fixture.row().HP, 31);
+  assert.equal(fixture.row().RawMD, 'concurrent stat edit');
+  assert.deepEqual(fixture.events, ['begin', 'locked-read', 'image-update', 'audit', 'commit', 'invalidate']);
+  const digest = createHash('sha256').update(fixture.row().Image).digest('hex');
+  assert.equal(res.body.sha256, digest);
+  assert.equal(res.body.byteLength, fixture.row().Image.length);
+  assert.equal(fixture.audit().sha, digest);
+  assert.equal(fixture.audit().prevImage.toString(), 'old');
+});
+
+test('custom artwork rejects stat fields and competing image payloads before database access', async () => {
+  const fixture = customArtFixture();
+  const data = (await png()).toString('base64');
+  for (const body of [{ imageBase64: data, hp: 99 }, { imageBase64: data, imageDataUrl: data }, {}, { imageDataUrl: 123 }]) {
+    const res = await fixture.upload(body);
+    assert.equal(res.statusCode, 400);
+  }
+  assert.deepEqual(fixture.events, []);
+});
+
+test('custom artwork does not create an orphan audit entry if target disappears or UPDATE affects no row', async () => {
+  for (const opts of [{ deleted: true }, { zeroUpdate: true }]) {
+    const fixture = customArtFixture(opts);
+    const res = await fixture.upload({ imageBase64: (await png()).toString('base64') });
+    assert.equal(res.statusCode, 404);
+    assert.equal(fixture.events.at(-1), 'rollback');
+    assert.ok(!fixture.events.includes('audit'));
+    assert.ok(!fixture.events.includes('invalidate'));
+    assert.equal(fixture.audit(), undefined);
+  }
+});
+
+test('custom artwork rolls back image changes if audit insertion fails', async () => {
+  const fixture = customArtFixture({ auditFailure: true });
+  const res = await fixture.upload({ imageBase64: (await png()).toString('base64') });
+  assert.equal(res.statusCode, 500);
+  assert.equal(fixture.events.at(-1), 'rollback');
+  assert.equal(fixture.row().Image.toString(), 'old');
+  assert.equal(fixture.audit(), undefined);
+  assert.ok(!fixture.events.includes('invalidate'));
 });
