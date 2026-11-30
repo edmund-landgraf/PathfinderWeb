@@ -338,6 +338,43 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
     process.env.ADMIN_COOKIE_SECRET = previousCookie;
   }
 
+  const gatedThumbs = [
+    '/api/monsters/1/image/thumb',
+    '/api/user-monsters/1/image/thumb',
+    '/api/user-equipment/1/image/thumb'
+  ];
+  for (const path of gatedThumbs) {
+    const anonymous = await request(port, path, { ip: '203.0.113.70' });
+    assert.equal(anonymous.response.status, 404, path);
+    assert.equal(anonymous.json.error, 'Art is disabled');
+    assert.match(anonymous.response.headers.get('cache-control') || '', /no-store/);
+
+    const asAdmin = await request(port, path, { ip: '203.0.113.71', cookie: adminCookie });
+    assert.notEqual(asAdmin.json?.error, 'Art is disabled', path);
+
+    const asArt = await request(port, path, { ip: '203.0.113.72', cookie: artCookie });
+    assert.notEqual(asArt.json?.error, 'Art is disabled', path);
+  }
+
+  const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const gifCreate = await request(port, '/api/user-equipment', {
+    method: 'POST',
+    ip: '203.0.113.73',
+    cookie: adminCookie,
+    body: { name: 'Gif Item', imageDataUrl: gif }
+  });
+  assert.equal(gifCreate.response.status, 415);
+
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const pngCreate = await request(port, '/api/user-monsters', {
+    method: 'POST',
+    ip: '203.0.113.74',
+    cookie: adminCookie,
+    body: { name: 'Png Creature', imageDataUrl: png }
+  });
+  assert.notEqual(pngCreate.response.status, 415);
+  assert.notEqual(pngCreate.json?.error, 'Art is disabled');
+
   const logged = warnings.join('\n');
   assert.equal(logged.includes(wrong), false);
   assert.equal(logged.includes(ADMIN_PASSWORD), false);

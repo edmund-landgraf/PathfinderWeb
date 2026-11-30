@@ -354,11 +354,38 @@ export function createArtGuardrails(opts) {
     }));
   }
 
+  // Create and stat-update routes store an image before a separate image PUT exists.
+  // Record the same audit row the upload handler writes, for an already-sanitized buffer.
+  async function recordImageAudit(req, type, id, image) {
+    if (!TARGETS[type] || !image?.buffer) return;
+    const admin = Boolean(isAdmin(req));
+    const session = admin ? null : getArtSession(req);
+    const status = admin || !cfg.reviewQueue ? 'approved' : 'pending';
+    const sha256 = createHash('sha256').update(image.buffer).digest('hex');
+    const p = await pool();
+    await new sql.Request(p)
+      .input('type', sql.NVarChar(20), type).input('id', sql.Int, id)
+      .input('sha', sql.Char(64), sha256)
+      .input('ct', sql.NVarChar(100), image.contentType).input('bytes', sql.Int, image.buffer.length)
+      .input('w', sql.Int, image.width ?? null).input('h', sql.Int, image.height ?? null)
+      .input('role', sql.NVarChar(10), admin ? 'admin' : 'art')
+      .input('ver', sql.NVarChar(20), session?.version ?? null).input('label', sql.NVarChar(50), session?.label ?? null)
+      .input('ip', sql.NVarChar(64), String(req.ip || '').slice(0, 64))
+      .input('ua', sql.NVarChar(300), String(req.get?.('user-agent') || '').slice(0, 300))
+      .input('status', sql.NVarChar(20), status)
+      .query(`INSERT INTO pf2.ArtUpload (TargetType, TargetId, NewSha256, NewContentType, NewBytes, NewWidth, NewHeight,
+                Role, PasswordVersion, PartnerLabel, Ip, UserAgent, Status, ReviewedAt)
+              VALUES (@type, @id, @sha, @ct, @bytes, @w, @h, @role, @ver, @label, @ip, @ua, @status,
+                CASE WHEN @status = N'approved' THEN SYSUTCDATETIME() END);`);
+    if (status === 'pending') pending.set(key(type, id), Date.now());
+    else pending.delete(key(type, id));
+  }
+
   return {
     config: cfg, activeVersions,
     matchPassword, signCookie, getArtSession, isPrivileged,
     hasSecret: () => Boolean(secret),
     hidePending, filterRows, cacheControlFor, isPending,
-    uploadHandler, registerRoutes, refreshPending
+    uploadHandler, registerRoutes, refreshPending, recordImageAudit
   };
 }

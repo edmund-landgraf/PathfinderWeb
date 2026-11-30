@@ -17,6 +17,7 @@ import {
 } from './monsterImages.js';
 import { freePort, isPortListening, sleep } from './freePort.mjs';
 import { createArtGuardrails } from './art/index.js';
+import { decodeUploadBody, sanitizeImage } from './art/imageCheck.js';
 import { htmlStatBlockToText, looksLikeHtmlStatBlock } from '../../client/src/markdownExtract.js';
 import {
   createCustomFeat,
@@ -118,6 +119,16 @@ function isArtEnabled(req) {
   return Boolean(art.getArtSession(req));
 }
 
+// Viewing bytes is allowed for a public art deploy, an art-password session, or an admin
+// session. The art password stays a separate cookie and does not become an admin unlock.
+function canViewArt(req) {
+  return artGloballyEnabled() || Boolean(art.getArtSession(req)) || isAdminEnabled(req);
+}
+
+function imageCacheControl(fallback) {
+  return artGloballyEnabled() ? fallback : 'private, no-store';
+}
+
 // Admin or an art-password session may upload creature and custom-item art
 // while public art is off (enforced in src/art/).
 function isArtUploadAllowed(req) {
@@ -129,7 +140,7 @@ function isAdminEnabled(req) {
 }
 
 function rejectArtIfLocked(req, res) {
-  if (isArtEnabled(req)) return false;
+  if (canViewArt(req)) return false;
   res.setHeader('Cache-Control', 'no-store');
   res.status(404).json({ error: 'Art is disabled' });
   return true;
@@ -441,7 +452,7 @@ async function fetchEquipmentById(pool, equipmentId) {
   return result.recordset?.[0] || null;
 }
 
-function buildUserEquipmentPayload(body) {
+async function buildUserEquipmentPayload(body) {
   const name = cleanString(body?.name ?? body?.Name, 255);
   if (!name) {
     const err = new Error('Name is required.');
@@ -459,7 +470,7 @@ function buildUserEquipmentPayload(body) {
     description: cleanString(body?.description ?? body?.Description ?? body?.summary ?? body?.Summary ?? body?.rawMD ?? body?.RawMD, 100000),
     traits: cleanString(body?.traits ?? body?.Traits, 8000),
     itemCategory: cleanString(body?.category ?? body?.itemCategory ?? body?.Category ?? body?.ItemCategory, 255),
-    image: parseImagePayload(body)
+    image: await parseImagePayload(body)
   };
 }
 
@@ -520,29 +531,18 @@ function cleanBool(value) {
   throw err;
 }
 
-function parseImagePayload(body) {
-  const raw = cleanString(body?.imageBase64 ?? body?.imageDataUrl, 20 * 1024 * 1024);
-  if (!raw) return { buffer: null, contentType: null };
+function imageFieldPresent(body) {
+  return Object.prototype.hasOwnProperty.call(body || {}, 'imageDataUrl')
+    || Object.prototype.hasOwnProperty.call(body || {}, 'imageBase64');
+}
 
-  const match = raw.match(/^data:([^;,]+);base64,(.+)$/i);
-  const declaredType = match ? match[1].toLowerCase() : cleanString(body?.imageContentType, 100)?.toLowerCase();
-  const base64 = match ? match[2] : raw;
-  const buffer = Buffer.from(base64, 'base64');
-  if (!buffer.length || buffer.length > 10 * 1024 * 1024) {
-    const err = new Error('Image must be a non-empty file up to 10 MB.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const detectedType = detectImageContentType(buffer);
-  const contentType = declaredType || detectedType;
-  if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(contentType)) {
-    const err = new Error('Image must be PNG, JPEG, GIF, or WebP.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  return { buffer, contentType };
+// Same intake as PUT /image: magic-byte sniff, re-encode, and no GIF/SVG.
+async function parseImagePayload(body) {
+  if (!imageFieldPresent(body)) return { buffer: null, contentType: null };
+  const raw = body.imageBase64 ?? body.imageDataUrl;
+  if (raw == null || String(raw).trim() === '') return { buffer: null, contentType: null };
+  const decoded = decodeUploadBody({ imageDataUrl: String(raw) }, art.config.intakeBytes);
+  return sanitizeImage(decoded, art.config);
 }
 
 function formatUserMonsterRawMD(rawMD, name) {
@@ -579,7 +579,7 @@ function formatUserMonsterRawMD(rawMD, name) {
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-function buildUserMonsterPayload(body) {
+async function buildUserMonsterPayload(body) {
   const name = cleanString(body?.name ?? body?.Name, 255);
   if (!name) {
     const err = new Error('Name is required.');
@@ -631,7 +631,7 @@ function buildUserMonsterPayload(body) {
       cleanString(body?.rawMD ?? body?.rawMd ?? body?.RawMD ?? body?.description ?? body?.Description, 100000),
       name
     ),
-    image: parseImagePayload(body)
+    image: await parseImagePayload(body)
   };
 }
 
@@ -3111,10 +3111,10 @@ async function upsertUserMonster(req, res, { routeLabel, userMonsterIdFromRoute 
   try {
     logSection(routeLabel);
 
+    const body = req.body || {};
+    const payload = await buildUserMonsterPayload(body);
     const pool = await getPool();
     await ensureUserMonsterSchema(pool);
-    const body = req.body || {};
-    const payload = buildUserMonsterPayload(body);
     const requestedId = userMonsterIdFromRoute
       ?? parseUserMonsterId(body.userMonsterId ?? body.UserMonsterId ?? body.monsterId ?? body.MonsterId);
 
@@ -3128,6 +3128,8 @@ async function upsertUserMonster(req, res, { routeLabel, userMonsterIdFromRoute 
       created = true;
     }
 
+    if (payload.image?.buffer) await art.recordImageAudit(req, 'user-monster', userMonsterId, payload.image);
+
     const row = await fetchUserMonsterById(pool, userMonsterId);
     if (rawMdRequested(body) && (row?.RawMD ?? null) !== (payload.rawMD ?? null)) {
       res.status(409).json({ error: 'RawMD was not saved.', code: 'NOT_PERSISTED' });
@@ -3137,7 +3139,7 @@ async function upsertUserMonster(req, res, { routeLabel, userMonsterIdFromRoute 
     logValue('Elapsed ms:', Date.now() - started);
     res.status(created ? 201 : 200).json(presentCreature(row));
   } catch (err) {
-    logError(err);
+    if ((err.statusCode || 500) >= 500) logError(err);
     res.status(err.statusCode || 500).json({ error: getErrorMessage(err) });
   }
 }
@@ -3325,10 +3327,10 @@ app.get('/api/user-monsters/:userMonsterId', async (req, res, next) => {
   }
 });
 
-app.post('/api/user-monsters/preview', (req, res) => {
+app.post('/api/user-monsters/preview', async (req, res) => {
   if (rejectAdminIfLocked(req, res)) return;
   try {
-    const payload = buildUserMonsterPayload(withImportedStatBlock(req.body));
+    const payload = await buildUserMonsterPayload(withImportedStatBlock(req.body));
     res.json({
       name: payload.name,
       level: payload.level,
@@ -3471,8 +3473,10 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
   let pool;
   let request;
   let expectedRawMd;
+  let storedImage = null;
 
   try {
+    if (imageFieldPresent(body)) storedImage = await parseImagePayload(body);
     pool = await getPool();
     await ensureUserMonsterSchema(pool);
     request = pool.request().input('userMonsterId', sql.Int, userMonsterId);
@@ -3491,9 +3495,8 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
       sets.push(`${field.column} = @${param}`);
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, 'imageDataUrl')
-      || Object.prototype.hasOwnProperty.call(body, 'imageBase64')) {
-      const image = parseImagePayload(body);
+    if (storedImage) {
+      const image = storedImage;
       if (image.buffer) {
         request.input('image', sql.VarBinary(sql.MAX), image.buffer);
         request.input('imageContentType', sql.NVarChar(100), image.contentType);
@@ -3522,6 +3525,7 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
       res.status(404).json({ error: 'User monster not found' });
       return;
     }
+    if (storedImage?.buffer) await art.recordImageAudit(req, 'user-monster', userMonsterId, storedImage);
     const row = await fetchUserMonsterById(pool, userMonsterId);
     if (expectedRawMd !== undefined && (row?.RawMD ?? null) !== expectedRawMd) {
       res.status(409).json({ error: 'RawMD was not saved.', code: 'NOT_PERSISTED' });
@@ -3655,6 +3659,7 @@ async function sendUserMonsterImage(req, res, { cacheControl }) {
     res.status(400).json({ error: 'Invalid userMonsterId' });
     return;
   }
+  if (rejectArtIfLocked(req, res)) return;
   if (art.hidePending(req, 'user-monster', userMonsterId)) {
     res.setHeader('Cache-Control', 'no-store');
     res.status(404).json({ error: 'User monster image not found' });
@@ -3676,7 +3681,7 @@ async function sendUserMonsterImage(req, res, { cacheControl }) {
 
     const buffer = result.recordset?.[0]?.Image;
     if (!buffer?.length) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', imageCacheControl('public, max-age=300'));
       res.status(404).json({ error: 'User monster image not found' });
       return;
     }
@@ -3703,7 +3708,7 @@ app.put('/api/user-monsters/:userMonsterId/image', (req, res) => {
 });
 
 app.get('/api/user-monsters/:userMonsterId/image/thumb', (req, res) => {
-  sendUserMonsterImage(req, res, { cacheControl: 'public, max-age=86400' });
+  sendUserMonsterImage(req, res, { cacheControl: imageCacheControl('public, max-age=86400') });
 });
 
 app.get('/api/user-monsters/:userMonsterId/image', (req, res) => {
@@ -3830,14 +3835,15 @@ app.post('/api/user-equipment', async (req, res) => {
 
   try {
     logSection('POST /api/user-equipment');
+    const payload = await buildUserEquipmentPayload(req.body || {});
     const pool = await getPool();
     await ensureUserEquipmentSchema(pool);
-    const payload = buildUserEquipmentPayload(req.body || {});
     const userEquipmentId = await insertUserEquipment(pool, payload);
+    if (payload.image?.buffer) await art.recordImageAudit(req, 'user-equipment', userEquipmentId, payload.image);
     const row = await fetchEquipmentById(pool, -userEquipmentId);
     res.status(201).json(row);
   } catch (err) {
-    logError(err);
+    if ((err.statusCode || 500) >= 500) logError(err);
     res.status(err.statusCode || 500).json({ error: getErrorMessage(err) });
   }
 });
@@ -3848,6 +3854,7 @@ async function sendUserEquipmentImage(req, res, { cacheControl }) {
     res.status(400).json({ error: 'Invalid userEquipmentId' });
     return;
   }
+  if (rejectArtIfLocked(req, res)) return;
   if (art.hidePending(req, 'user-equipment', userEquipmentId)) {
     res.setHeader('Cache-Control', 'no-store');
     res.status(404).json({ error: 'Item image not found' });
@@ -3868,7 +3875,7 @@ async function sendUserEquipmentImage(req, res, { cacheControl }) {
       `);
     const buffer = result.recordset?.[0]?.Image;
     if (!buffer?.length) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', imageCacheControl('public, max-age=300'));
       res.status(404).json({ error: 'Item image not found' });
       return;
     }
@@ -3893,7 +3900,7 @@ app.put('/api/user-equipment/:userEquipmentId/image', (req, res) => {
 });
 
 app.get('/api/user-equipment/:userEquipmentId/image/thumb', (req, res) => {
-  sendUserEquipmentImage(req, res, { cacheControl: 'public, max-age=86400' });
+  sendUserEquipmentImage(req, res, { cacheControl: imageCacheControl('public, max-age=86400') });
 });
 
 app.get('/api/user-equipment/:userEquipmentId/image', (req, res) => {
@@ -3942,7 +3949,7 @@ async function sendCustomImage(res, row) {
 app.post('/api/custom-feats', async (req, res) => {
   if (rejectAdminIfLocked(req, res)) return;
   try {
-    const image = parseImagePayload(req.body || {});
+    const image = await parseImagePayload(req.body || {});
     const row = await createCustomFeat(customFeatData(req.body || {}, image.buffer ? image : null));
     res.status(201).json(presentCustomFeat(row));
   } catch (err) {
@@ -3959,7 +3966,7 @@ app.put('/api/custom-feats/:id/image', async (req, res) => {
     return;
   }
   try {
-    const image = parseImagePayload(req.body || {});
+    const image = await parseImagePayload(req.body || {});
     if (!image.buffer) {
       res.status(400).json({ error: 'Image is required.' });
       return;
@@ -3978,7 +3985,7 @@ app.get('/api/custom-feats/:id/image', (req, res) => sendCustomRulesImage(req, r
 app.post('/api/custom-spells', async (req, res) => {
   if (rejectAdminIfLocked(req, res)) return;
   try {
-    const image = parseImagePayload(req.body || {});
+    const image = await parseImagePayload(req.body || {});
     const row = await createCustomSpell(customSpellData(req.body || {}, image.buffer ? image : null));
     res.status(201).json(presentCustomSpell(row));
   } catch (err) {
@@ -3995,7 +4002,7 @@ app.put('/api/custom-spells/:id/image', async (req, res) => {
     return;
   }
   try {
-    const image = parseImagePayload(req.body || {});
+    const image = await parseImagePayload(req.body || {});
     if (!image.buffer) {
       res.status(400).json({ error: 'Image is required.' });
       return;
@@ -4153,12 +4160,12 @@ app.get('/api/monsters/:monsterId/image/thumb', async (req, res) => {
     const image = await getCachedMonsterThumbnail(pool, monsterImageCache, monsterId);
 
     if (!image) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', imageCacheControl('public, max-age=300'));
       res.status(404).json({ error: 'Monster image not found' });
       return;
     }
 
-    sendMonsterImageResponse(res, image, { cacheControl: art.cacheControlFor('monster', monsterId, 'public, max-age=86400') });
+    sendMonsterImageResponse(res, image, { cacheControl: art.cacheControlFor('monster', monsterId, imageCacheControl('public, max-age=86400')) });
     logValue('Bytes:', image.byteLength);
     logValue('Content-Type:', image.contentType);
     logValue('Cache hit:', image.cacheHit);
@@ -4193,12 +4200,12 @@ app.get('/api/monsters/:monsterId/image', async (req, res) => {
     const image = await fetchMonsterImageFromDb(pool, monsterId);
 
     if (!image) {
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', imageCacheControl('public, max-age=300'));
       res.status(404).json({ error: 'Monster image not found' });
       return;
     }
 
-    sendMonsterImageResponse(res, image, { cacheControl: 'no-store' });
+    sendMonsterImageResponse(res, image, { cacheControl: imageCacheControl('no-store') });
     logValue('Bytes:', image.byteLength);
     logValue('Content-Type:', image.contentType);
     logValue('Elapsed ms:', Date.now() - started);
