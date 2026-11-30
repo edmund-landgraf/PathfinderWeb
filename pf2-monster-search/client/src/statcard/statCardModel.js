@@ -110,31 +110,89 @@ export function apiStatCardModel(row) {
   const structured = structuredStatCardModel(row);
   const raw = rawMdStatCardModel(row?.RawMD ?? row?.rawMD, row?.Name ?? row?.name);
   if (!raw.rows.length) return structured;
-  const details = raw.rows.filter((entry) => entry.kind !== "field" || ["Melee", "Ranged"].includes(entry.label) || /\bSpells$/i.test(entry.label));
+  const seen = new Set(structured.rows.map((entry) => entry.label));
+  const details = raw.rows.filter((entry) => {
+    if (entry.kind !== "field" || ["Melee", "Ranged"].includes(entry.label) || /\bSpells$/i.test(entry.label)) return true;
+    return !seen.has(entry.label);
+  });
   return { ...structured, rows: [...structured.rows, ...details] };
 }
 
-function rawCreatureStart(lines) {
-  return lines.findIndex((line) => /^#{1,3}\s+.*\bCreature\s+[-+]?\d+\b/i.test(line));
+const LEVEL_NUMBER = "[-+\\u2212\\u2013]?\\d+";
+const LEVEL_ON_HEADING = new RegExp(`\\b(?:Creature|Hazard|NPC)\\s+${LEVEL_NUMBER}\\b`, "i");
+const LEVEL_ON_OWN_LINE = new RegExp(`^(?:Creature|Hazard|NPC|Level)\\s+${LEVEL_NUMBER}\\b`, "i");
+const STAT_FIELD_LINE = /^\s*\*\*(?:Perception|Languages|Skills|Str|Dex|Con|Int|Wis|Cha|AC|Fort|Ref|Will|HP|Speed|Melee|Ranged|Source|Immunities|Weaknesses|Resistances)\*\*/i;
+
+function nextContentIndex(lines, index) {
+  let next = index + 1;
+  while (next < lines.length && !lines[next].trim()) next += 1;
+  return next;
+}
+
+export function findStatBlockStart(lines) {
+  for (let index = 0; index < lines.length; index += 1) {
+    if (/^#{1,3}\s+\S/.test(lines[index]) && LEVEL_ON_HEADING.test(lines[index])) return { index, levelLine: -1 };
+  }
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!/^#{1,3}\s+\S/.test(lines[index])) continue;
+    const levelLine = nextContentIndex(lines, index);
+    if (LEVEL_ON_OWN_LINE.test(String(lines[levelLine] ?? "").trim())) return { index, levelLine };
+  }
+  const field = lines.findIndex((line) => STAT_FIELD_LINE.test(line) || /^\s*(?:---|\*\*\*|___)\s*$/.test(line));
+  if (field < 0) return null;
+  let index = field;
+  for (let cursor = field; cursor >= 0; cursor -= 1) {
+    if (/^#{1,3}\s+\S/.test(lines[cursor])) {
+      index = cursor;
+      break;
+    }
+  }
+  return { index, levelLine: -1 };
+}
+
+function boldSegments(line) {
+  if (!/^\s*\*\*[^*]+\*\*/.test(line)) return null;
+  const parts = [];
+  const marks = line.matchAll(/\*\*([^*]+)\*\*/g);
+  let last = 0;
+  for (const mark of marks) {
+    if (parts.length) parts[parts.length - 1].value += line.slice(last, mark.index);
+    parts.push({ label: mark[1], value: "" });
+    last = mark.index + mark[0].length;
+  }
+  if (!parts.length) return null;
+  parts[parts.length - 1].value += line.slice(last);
+  return parts.map((part) => ({ label: cleanInline(part.label), value: cleanInline(part.value) }));
 }
 
 function actionKind(rest) {
   return /(?:Single Action|Two Actions|Three Actions|Free Action|Reaction|◆|◇|↻|↺)/i.test(rest) ? "action" : "passive";
 }
 
-function parseHeader(line, fallbackName) {
+function parseHeader(line, fallbackName, followingLine = "") {
   const cleaned = cleanInline(line.replace(/^#{1,3}\s+/, ""));
-  const match = cleaned.match(/^(.*?)\s+Creature\s+([-+]?\d+)\b/i);
+  const creatureLine = cleanInline(followingLine);
+  const combined = LEVEL_ON_OWN_LINE.test(creatureLine) ? `${cleaned} ${creatureLine}` : cleaned;
+  const match = combined.match(new RegExp(`^(.*?)\\s+((?:Creature|Hazard|NPC)|Level)\\s+(${LEVEL_NUMBER})\\b`, "i"));
   const name = tidyStatValue(match?.[1] || fallbackName);
-  const creature = match ? `Creature ${match[2]}` : "";
+  const kind = /^level$/i.test(match?.[2] ?? "") ? "Creature" : (match?.[2] || "Creature");
+  const level = match ? String(match[3]).replace(/[\u2212\u2013]/g, "-") : "";
+  const creature = match ? `${kind.charAt(0).toUpperCase()}${kind.slice(1).toLowerCase()} ${level}` : "";
   return { name, creature };
+}
+
+function traitWords(text) {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 6 || text.length > 48 || /[.!?:]/.test(text)) return null;
+  if (words.some((word) => !/^[A-Za-z][A-Za-z'-]*$/.test(word))) return null;
+  return words.map(titleCase);
 }
 
 export function rawMdStatCardModel(rawMd, fallbackName) {
   const lines = String(rawMd ?? "").replace(/\r/g, "").split("\n");
-  const start = rawCreatureStart(lines);
-  if (start < 0) return model(fallbackName, "", [], "", []);
-  const header = parseHeader(lines[start], fallbackName);
+  const start = findStatBlockStart(lines);
+  if (!start) return model(fallbackName, "", [], "", []);
+  const header = parseHeader(lines[start.index], fallbackName, start.levelLine >= 0 ? lines[start.levelLine] : "");
   const rows = [];
   const traits = [];
   let source = "";
@@ -149,10 +207,11 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
     pending = null;
   }
 
-  for (let index = start + 1; index < lines.length; index += 1) {
+  for (let index = start.index + 1; index < lines.length; index += 1) {
     const line = lines[index];
-    if (index > start + 1 && /^#{1,3}\s+/.test(line)) break;
-    if (/^\s*---\s*$/.test(line)) {
+    if (index === start.levelLine) continue;
+    if (index > start.index + 1 && /^#{1,3}\s+/.test(line)) break;
+    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
       flush();
       continue;
     }
@@ -161,7 +220,8 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
       continue;
     }
     if (broke && pending && !/^\s*-\s+/.test(line) && !/^\s*\*\*/.test(line)) {
-      flush();
+      const continued = cleanInline(line);
+      if (continued) pending.value = `${pending.value}${pending.value ? " " : ""}${continued}`;
       broke = false;
       continue;
     }
@@ -171,27 +231,42 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
       traits.push(titleCase(cleanInline(bullet[1])));
       continue;
     }
-    const bold = line.match(/^\s*\*\*([^*]+)\*\*\s*(.*)$/);
-    if (bold) {
-      const label = cleanInline(bold[1]);
-      const value = cleanInline(bold[2]);
-      if (/^Source$/i.test(label)) {
-        flush();
-        source = value;
+    const segments = boldSegments(line);
+    if (segments) {
+      for (const segment of segments) {
+        const label = segment.label;
+        const value = segment.value;
+        if (/^Source$/i.test(label)) {
+          flush();
+          source = value;
+          beforeSource = false;
+          continue;
+        }
         beforeSource = false;
-        continue;
+        if (/^Damage$/i.test(label) && pending && /^(Melee|Ranged)$/i.test(pending.label)) {
+          pending.value = `${pending.value}${pending.value ? "; " : ""}Damage ${value}`;
+          continue;
+        }
+        flush();
+        pending = { label, value, kind: isFieldLabel(label) ? "field" : actionKind(value) };
       }
-      beforeSource = false;
-      if (/^Damage$/i.test(label) && pending && /^(Melee|Ranged)$/i.test(pending.label)) {
-        pending.value = `${pending.value}${pending.value ? "; " : ""}Damage ${value}`;
-        continue;
-      }
-      flush();
-      pending = { label, value, kind: isFieldLabel(label) ? "field" : actionKind(value) };
       continue;
     }
     const text = cleanInline(line);
     if (!text) continue;
+    if (beforeSource && !pending) {
+      if (/^Source\s*:/i.test(text)) {
+        source = text.replace(/^Source\s*:\s*/i, "");
+        beforeSource = false;
+        continue;
+      }
+      if (LEVEL_ON_OWN_LINE.test(text)) continue;
+      const words = traitWords(text);
+      if (words) {
+        traits.push(...words);
+        continue;
+      }
+    }
     if (pending) pending.value = `${pending.value}${pending.value ? " " : ""}${text}`;
   }
   flush();

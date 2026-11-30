@@ -2167,11 +2167,14 @@ tr { cursor: pointer; }
   background: #2a211c;
   display: flex;
   justify-content: center;
-  padding: 28px 16px 48px;
+  align-items: flex-start;
+  padding: 28px;
+  overflow: auto;
 }
 
 .pf2-card2-sheet {
   width: min(700px, 100%);
+  flex: 0 0 auto;
 }
 
 .pf2-card2-sheet svg {

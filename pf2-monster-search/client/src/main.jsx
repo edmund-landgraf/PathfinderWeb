@@ -20,6 +20,8 @@ import './styles.css';
 import ArtReviewPanel from './ArtReviewPanel.jsx';
 import { buildPf2StatCardSvg } from './statcard/buildPf2StatCard.js';
 import { buildPf2EquipmentStatCardSvg } from './statcard/buildPf2EquipmentStatCard.js';
+import { buildAonFeatHtml, buildAonSpellHtml, buildPf2FeatStatCardSvg, buildPf2SpellStatCardSvg } from './statcard/buildPf2RulesStatCard.js';
+import './aonBlocks.css';
 
 
 async function copyText(value) {
@@ -1024,6 +1026,20 @@ function getMonsterPermalinkId() {
   return Number.isInteger(monsterId) && monsterId !== 0 ? monsterId : null;
 }
 
+function getFeatCard2Id() {
+  const match = window.location.pathname.match(/^\/feats\/(-?\d+)\/card2$/i);
+  if (!match) return null;
+  const featId = Number(match[1]);
+  return Number.isInteger(featId) && featId !== 0 ? featId : null;
+}
+
+function getSpellCard2Id() {
+  const match = window.location.pathname.match(/^\/spells\/(-?\d+)\/card2$/i);
+  if (!match) return null;
+  const spellId = Number(match[1]);
+  return Number.isInteger(spellId) && spellId !== 0 ? spellId : null;
+}
+
 function getMonsterCard2Id() {
   const match = window.location.pathname.match(/^\/monsters\/(-?\d+)\/card2$/i);
   if (!match) return null;
@@ -1079,9 +1095,34 @@ function equipmentStatCardLink(equipmentId, origin = window.location.origin) {
   return `${origin}/equipment/${equipmentId}/card2`;
 }
 
+function featStatCardLink(featId, origin = window.location.origin) {
+  return `${origin}/feats/${featId}/card2`;
+}
+
+function spellStatCardLink(spellId, origin = window.location.origin) {
+  return `${origin}/spells/${spellId}/card2`;
+}
+
+const CARD2_PAD = 28;
+
+function sizeCard2Popup(cardWidth, cardHeight) {
+  if (!window.opener || window.opener.closed) return;
+  const width = Number(cardWidth);
+  const height = Number(cardHeight);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+  const chromeX = Math.max(0, window.outerWidth - window.innerWidth);
+  const chromeY = Math.max(0, window.outerHeight - window.innerHeight);
+  window.resizeTo(
+    Math.ceil(width + CARD2_PAD * 2 + chromeX),
+    Math.ceil(height + CARD2_PAD * 2 + chromeY)
+  );
+}
+
 function getCurrentPage() {
   const path = window.location.pathname.toLowerCase();
   if (getEquipmentCard2Id() != null) return 'equipment-card2';
+  if (getFeatCard2Id() != null) return 'feat-card2';
+  if (getSpellCard2Id() != null) return 'spell-card2';
   if (getMonsterCard2Id() != null) return 'monster-card2';
   if (getMonsterCardId() != null) return 'monster-card';
   if (getMonsterPermalinkId() != null) return 'monster';
@@ -1123,6 +1164,14 @@ function AppRoutes() {
 
   if (page === 'equipment-card2') {
     return <EquipmentCard2Page equipmentId={getEquipmentCard2Id()} />;
+  }
+
+  if (page === 'feat-card2') {
+    return <RulesStatCardPage recordId={getFeatCard2Id()} apiPath="/api/feats" buildCard={buildPf2FeatStatCardSvg} buildAon={buildAonFeatHtml} missingLabel="Feat not found" />;
+  }
+
+  if (page === 'spell-card2') {
+    return <RulesStatCardPage recordId={getSpellCard2Id()} apiPath="/api/spells" buildCard={buildPf2SpellStatCardSvg} buildAon={buildAonSpellHtml} missingLabel="Spell not found" />;
   }
 
   if (page === 'monster-card2') {
@@ -3706,6 +3755,94 @@ function buildMonsterCardHtml(monster, options) {
 </html>`;
 }
 
+function rulesCardLayout() {
+  return new URLSearchParams(window.location.search).get('layout') === 'svg' ? 'svg' : 'amba';
+}
+
+function RulesStatCardPage({ recordId, apiPath, buildCard, buildAon, missingLabel }) {
+  const [svg, setSvg] = useState('');
+  const [html, setHtml] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const layout = rulesCardLayout();
+  const sheetRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl = '';
+
+    async function load() {
+      setLoading(true);
+      setError('');
+      setSvg('');
+      setHtml('');
+      try {
+        const res = await fetchApi(`${apiPath}/${recordId}`);
+        if (res.status === 404) throw new Error(missingLabel);
+        if (!res.ok) throw new Error(await readApiError(res));
+        const record = await res.json();
+        const imageUrl = String(record.ImageUrl || '').replace('/image/thumb', '/image');
+        let artFile = null;
+        let imageType = '';
+        if (imageUrl) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' });
+          if (artRes.ok) {
+            const blob = await artRes.blob();
+            if (blob.size) {
+              imageType = blob.type || '';
+              artFile = new File([blob], 'rules-art', { type: imageType || 'image/png' });
+              objectUrl = URL.createObjectURL(blob);
+            }
+          }
+        }
+        if (cancelled) return;
+        if (layout === 'svg') {
+          const file = await buildCard(record, artFile);
+          const markup = await file.text();
+          if (cancelled) return;
+          sizeCard2Popup(file.statCardWidth, file.statCardHeight);
+          setSvg(markup);
+        } else {
+          setHtml(buildAon(record, objectUrl ? { url: objectUrl, gif: imageType === 'image/gif' } : null));
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message || String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    load();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [recordId, apiPath, buildCard, buildAon, missingLabel, layout]);
+
+  useLayoutEffect(() => {
+    if (layout !== 'amba' || !html || !sheetRef.current) return;
+    const block = sheetRef.current.querySelector('article');
+    if (!block) return;
+    sizeCard2Popup(block.offsetWidth, block.offsetHeight);
+  }, [layout, html]);
+
+  const svgHref = `${window.location.pathname}?layout=svg`;
+  const ambaHref = window.location.pathname;
+
+  return (
+    <div className="pf2-card2-page">
+      <nav className="pf2-card2-layout" aria-label="Stat block layout">
+        <a href={ambaHref} aria-current={layout === 'amba' ? 'page' : undefined}>AMBA</a>
+        <a href={svgHref} aria-current={layout === 'svg' ? 'page' : undefined}>SVG</a>
+      </nav>
+      {loading && <p className="pf2-card2-status">Loading...</p>}
+      {error && <p className="pf2-card2-status">{error}</p>}
+      {svg && <div className="pf2-card2-sheet" dangerouslySetInnerHTML={{ __html: svg }} />}
+      {html && <div className="pf2-aon" ref={sheetRef} dangerouslySetInnerHTML={{ __html: html }} />}
+    </div>
+  );
+}
+
 function EquipmentCard2Page({ equipmentId }) {
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
@@ -3734,7 +3871,9 @@ function EquipmentCard2Page({ equipmentId }) {
         }
         const file = await buildPf2EquipmentStatCardSvg(item, artFile);
         const markup = await file.text();
-        if (!cancelled) setSvg(markup);
+        if (cancelled) return;
+        sizeCard2Popup(file.statCardWidth, file.statCardHeight);
+        setSvg(markup);
       } catch (err) {
         if (!cancelled) setError(err.message || String(err));
       } finally {
@@ -3785,7 +3924,9 @@ function MonsterCard2Page({ monsterId }) {
         }
         const file = await buildPf2StatCardSvg(monster, artFile);
         const markup = await file.text();
-        if (!cancelled) setSvg(markup);
+        if (cancelled) return;
+        sizeCard2Popup(file.statCardWidth, file.statCardHeight);
+        setSvg(markup);
       } catch (err) {
         if (!cancelled) setError(err.message || String(err));
       } finally {
@@ -4448,7 +4589,9 @@ function isSupportedMarkdownHref(href) {
       || /^\/monsters\/-?\d+$/i.test(url.pathname)
       || /^\/monsters\/-?\d+\/card2?$/i.test(url.pathname)
       || /^\/equipment\/-?\d+$/i.test(url.pathname)
-      || /^\/equipment\/-?\d+\/card2$/i.test(url.pathname);
+      || /^\/equipment\/-?\d+\/card2$/i.test(url.pathname)
+      || /^\/feats\/-?\d+\/card2$/i.test(url.pathname)
+      || /^\/spells\/-?\d+\/card2$/i.test(url.pathname);
   } catch {
     return false;
   }
@@ -5203,6 +5346,16 @@ function SpellModal({ spell, onClose }) {
                   Open AoN <ExternalLink size={13} />
                 </a>
               )}
+
+              <div className="modal-action-row">
+                <button
+                  type="button"
+                  className="modal-small-button"
+                  onClick={() => window.open(spellStatCardLink(spell.SpellId), `spell-stat-card-${spell.SpellId}`, 'popup=yes,width=760,height=980')}
+                >
+                  <Clipboard size={15} /> Stat card
+                </button>
+              </div>
             </div>
           </div>
 
@@ -5312,6 +5465,16 @@ function FeatModal({ feat, onClose }) {
                   Open AoN <ExternalLink size={13} />
                 </a>
               )}
+
+              <div className="modal-action-row">
+                <button
+                  type="button"
+                  className="modal-small-button"
+                  onClick={() => window.open(featStatCardLink(feat.FeatId), `feat-stat-card-${feat.FeatId}`, 'popup=yes,width=760,height=980')}
+                >
+                  <Clipboard size={15} /> Stat card
+                </button>
+              </div>
             </div>
           </div>
 

@@ -19,6 +19,18 @@ import { freePort, isPortListening, sleep } from './freePort.mjs';
 import { createArtGuardrails } from './art/index.js';
 import { htmlStatBlockToText, looksLikeHtmlStatBlock } from '../../client/src/markdownExtract.js';
 import {
+  createCustomFeat,
+  createCustomSpell,
+  customFeatData,
+  customSpellData,
+  getCustomFeat,
+  getCustomSpell,
+  presentCustomFeat,
+  presentCustomSpell,
+  saveCustomFeatImage,
+  saveCustomSpellImage
+} from './customRules.js';
+import {
   ADMIN_COOKIE,
   ART_COOKIE,
   UNLOCK_TTL_MS,
@@ -3686,6 +3698,12 @@ function presentCreature(row) {
   return { ...row, RawMD: htmlStatBlockToText(row.RawMD) };
 }
 
+function parseNonZeroId(value) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id === 0) return null;
+  return id;
+}
+
 function parsePositiveId(value) {
   const id = Number(value);
   if (!Number.isInteger(id) || id <= 0) return null;
@@ -3880,10 +3898,125 @@ app.get('/api/equipment/:equipmentId', async (req, res) => {
   }
 });
 
-app.get('/api/feats/:featId', (req, res) => {
-  const featId = parsePositiveId(req.params.featId);
+async function sendCustomImage(res, row) {
+  if (!row?.image?.length) {
+    res.status(404).json({ error: 'Image not found' });
+    return;
+  }
+  const buffer = Buffer.from(row.image);
+  sendMonsterImageResponse(res, {
+    buffer,
+    byteLength: buffer.length,
+    contentType: row.imageContentType || 'image/png'
+  }, { cacheControl: 'no-store' });
+}
+
+app.post('/api/custom-feats', async (req, res) => {
+  if (rejectAdminIfLocked(req, res)) return;
+  try {
+    const image = parseImagePayload(req.body || {});
+    const row = await createCustomFeat(customFeatData(req.body || {}, image.buffer ? image : null));
+    res.status(201).json(presentCustomFeat(row));
+  } catch (err) {
+    logError(err);
+    res.status(err.statusCode || 500).json({ error: getErrorMessage(err) });
+  }
+});
+
+app.put('/api/custom-feats/:id/image', async (req, res) => {
+  if (rejectAdminIfLocked(req, res)) return;
+  const id = parsePositiveId(req.params.id);
+  if (!id) {
+    res.status(400).json({ error: 'Invalid feat id' });
+    return;
+  }
+  try {
+    const image = parseImagePayload(req.body || {});
+    if (!image.buffer) {
+      res.status(400).json({ error: 'Image is required.' });
+      return;
+    }
+    const row = await saveCustomFeatImage(id, image);
+    res.json(presentCustomFeat(row));
+  } catch (err) {
+    logError(err);
+    res.status(err.code === 'P2025' ? 404 : err.statusCode || 500).json({ error: err.code === 'P2025' ? 'Feat not found' : getErrorMessage(err) });
+  }
+});
+
+app.get('/api/custom-feats/:id/image/thumb', (req, res) => sendCustomRulesImage(req, res, 'feat'));
+app.get('/api/custom-feats/:id/image', (req, res) => sendCustomRulesImage(req, res, 'feat'));
+
+app.post('/api/custom-spells', async (req, res) => {
+  if (rejectAdminIfLocked(req, res)) return;
+  try {
+    const image = parseImagePayload(req.body || {});
+    const row = await createCustomSpell(customSpellData(req.body || {}, image.buffer ? image : null));
+    res.status(201).json(presentCustomSpell(row));
+  } catch (err) {
+    logError(err);
+    res.status(err.statusCode || 500).json({ error: getErrorMessage(err) });
+  }
+});
+
+app.put('/api/custom-spells/:id/image', async (req, res) => {
+  if (rejectAdminIfLocked(req, res)) return;
+  const id = parsePositiveId(req.params.id);
+  if (!id) {
+    res.status(400).json({ error: 'Invalid spell id' });
+    return;
+  }
+  try {
+    const image = parseImagePayload(req.body || {});
+    if (!image.buffer) {
+      res.status(400).json({ error: 'Image is required.' });
+      return;
+    }
+    const row = await saveCustomSpellImage(id, image);
+    res.json(presentCustomSpell(row));
+  } catch (err) {
+    logError(err);
+    res.status(err.code === 'P2025' ? 404 : err.statusCode || 500).json({ error: err.code === 'P2025' ? 'Spell not found' : getErrorMessage(err) });
+  }
+});
+
+app.get('/api/custom-spells/:id/image/thumb', (req, res) => sendCustomRulesImage(req, res, 'spell'));
+app.get('/api/custom-spells/:id/image', (req, res) => sendCustomRulesImage(req, res, 'spell'));
+
+async function sendCustomRulesImage(req, res, kind) {
+  if (rejectArtIfLocked(req, res)) return;
+  const id = parsePositiveId(req.params.id);
+  if (!id) {
+    res.status(400).json({ error: 'Invalid id' });
+    return;
+  }
+  try {
+    const row = kind === 'feat' ? await getCustomFeat(id) : await getCustomSpell(id);
+    await sendCustomImage(res, row);
+  } catch (err) {
+    logError(err);
+    res.status(err.statusCode || 500).json({ error: getErrorMessage(err) });
+  }
+}
+
+app.get('/api/feats/:featId', async (req, res) => {
+  const featId = parseNonZeroId(req.params.featId);
   if (!featId) {
     res.status(400).json({ error: 'Invalid featId' });
+    return;
+  }
+  if (featId < 0) {
+    try {
+      const row = await getCustomFeat(-featId);
+      if (!row) {
+        res.status(404).json({ error: 'Feat not found' });
+        return;
+      }
+      res.json(presentCustomFeat(row));
+    } catch (err) {
+      logError(err);
+      res.status(err.statusCode || 500).json({ error: getErrorMessage(err) });
+    }
     return;
   }
   return sendTableRow(res, {
@@ -3894,10 +4027,24 @@ app.get('/api/feats/:featId', (req, res) => {
   });
 });
 
-app.get('/api/spells/:spellId', (req, res) => {
-  const spellId = parsePositiveId(req.params.spellId);
+app.get('/api/spells/:spellId', async (req, res) => {
+  const spellId = parseNonZeroId(req.params.spellId);
   if (!spellId) {
     res.status(400).json({ error: 'Invalid spellId' });
+    return;
+  }
+  if (spellId < 0) {
+    try {
+      const row = await getCustomSpell(-spellId);
+      if (!row) {
+        res.status(404).json({ error: 'Spell not found' });
+        return;
+      }
+      res.json(presentCustomSpell(row));
+    } catch (err) {
+      logError(err);
+      res.status(err.statusCode || 500).json({ error: getErrorMessage(err) });
+    }
     return;
   }
   return sendTableRow(res, {

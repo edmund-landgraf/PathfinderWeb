@@ -245,12 +245,13 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const artData = await embeddedImage(artFile);
   const left = 18;
   const right = width - 18;
-  const isItem = /^Item\s/i.test(String(rows.find((row) => row.label === "Type")?.value ?? ""));
+  const typeValue = String(rows.find((row) => row.label === "Type")?.value ?? "");
+  const framedArt = /^(?:Item|Feat|Spell)\s/i.test(typeValue);
   const itemArtSize = Math.min(226, Math.floor(width * 0.32));
-  const artBounds = artData ? (isItem ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
+  const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
   const typeRow = rows.find((row) => row.label === "Type");
-  const creatureType = String(typeRow?.value ?? "").match(/\b(?:Creature|Item)\s+[-+]?\d+\b/i)?.[0] ?? "";
+  const creatureType = String(typeRow?.value ?? "").match(/\b(?:Creature\s+[-+]?\d+|Item\s+[-+]?\d+|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Cantrip)\b/i)?.[0] ?? "";
   const traits = chipText(typeRow?.value);
   const bodyRows = displayRows(rows);
   const content = [];

@@ -1,0 +1,136 @@
+.pf2-aon {
+  --amba-ink: #211914;
+  --amba-red: #8d382f;
+  --amba-green: #3d6b35;
+  --amba-blue: #2f5d8d;
+  width: 640px;
+  font-family: Georgia, "Times New Roman", serif;
+  color: var(--amba-ink);
+}
+
+.pf2-aon .aon-spell-block,
+.pf2-aon .aon-feat-block {
+  margin: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 2px solid var(--amba-red);
+  border-radius: 5px;
+  overflow: hidden;
+  background: #fff;
+  color: var(--amba-ink);
+}
+
+.pf2-aon .aon-spell-block { border-color: var(--amba-blue); }
+.pf2-aon .aon-feat-block { border-color: var(--amba-green); }
+
+.pf2-aon .aon-spell-block-banner,
+.pf2-aon .aon-feat-block-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.35);
+}
+
+.pf2-aon .aon-spell-block-banner { background: rgba(47, 93, 141, 0.09); }
+.pf2-aon .aon-feat-block-banner { background: rgba(61, 107, 53, 0.1); }
+
+.pf2-aon .aon-spell-block-banner h4,
+.pf2-aon .aon-feat-block-banner h4 { margin: 0; font-size: 1.05rem; }
+
+.pf2-aon .aon-level-badge {
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pf2-aon .aon-spell-block-body,
+.pf2-aon .aon-feat-block-body { padding: 0.85rem; }
+
+.pf2-aon .aon-stat-line { margin: 0.15rem 0; }
+.pf2-aon .aon-degrees {
+  display: grid;
+  gap: 0.15rem 0.75rem;
+  margin: 0.55rem 0 0.2rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(47, 93, 141, 0.28);
+}
+.pf2-aon .aon-degree {
+  display: grid;
+  grid-template-columns: 9.2rem minmax(0, 1fr);
+  gap: 0.65rem;
+  margin: 0;
+}
+.pf2-aon .aon-degree-label { font-weight: 700; }
+.pf2-aon .aon-spell-text,
+.pf2-aon .aon-feat-text { margin: 0.6rem 0 0; }
+.pf2-aon .aon-feat-special { margin: 0.6rem 0 0; }
+.pf2-aon .aon-action { font-family: system-ui, sans-serif; font-size: 0.8em; letter-spacing: -0.05em; margin-left: 0.3rem; }
+.pf2-aon .aon-spell-traditions { font-style: italic; }
+.pf2-aon .aon-spell-heightened {
+  margin: 0.6rem 0 0;
+  padding: 0.45rem 0.55rem;
+  background: #eceff1;
+}
+.pf2-aon .aon-spell-heightened-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.pf2-aon .aon-spell-heightened p { margin: 0.15rem 0 0; }
+
+.pf2-aon .aon-traits { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 0.6rem; }
+.pf2-aon .aon-trait {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border: 2px solid #d5c489;
+  background: #5d0000;
+  color: #fff;
+  font: 700 0.72rem/1.3 system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pf2-aon .aon-trait--uncommon { background: #98513d; }
+.pf2-aon .aon-trait--rare { background: #002664; }
+.pf2-aon .aon-trait--unique { background: #54166e; }
+
+.pf2-aon img.aon-art--boxed {
+  float: right;
+  width: 35%;
+  max-height: 220px;
+  object-fit: cover;
+  margin: 0 0 0.6rem 0.9rem;
+  padding: 3px;
+  background: #fff;
+  border: 2px solid var(--amba-red);
+  border-radius: 4px;
+}
+.pf2-aon img.aon-stat-block-cutout {
+  float: right;
+  width: 40%;
+  max-height: 240px;
+  object-fit: contain;
+  margin: 0 0 0.5rem 0.75rem;
+  background: none;
+  border: 0;
+  shape-margin: 0.6rem;
+}
+.pf2-aon .aon-spell-block-body::after,
+.pf2-aon .aon-feat-block-body::after { content: ""; display: block; clear: both; }
+
+.pf2-card2-layout {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+  font-family: Georgia, serif;
+  font-size: 12px;
+}
+.pf2-card2-layout a { color: #f4efe8; }
+.pf2-card2-layout a[aria-current="page"] { font-weight: 700; }

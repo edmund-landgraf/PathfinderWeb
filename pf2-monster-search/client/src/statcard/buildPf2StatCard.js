@@ -1,11 +1,11 @@
-import { apiStatCardModel, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
+import { apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
 
 function withCreatureHeading(monster) {
   const raw = String(monster.RawMD || monster.rawMD || '')
     .replace(/\r\n/g, '\n')
     .replace(/_([^_\n]+)_/g, '$1');
-  if (/\bCreature\s+[-+]?\d+\b/i.test(raw)) return raw;
+  if (findStatBlockStart(raw.split('\n'))) return raw;
   const name = monster.Name || monster.name || 'Creature';
   const level = monster.Level ?? monster.level ?? '?';
   let body = raw.replace(/^#\s+.*(?:\n+|$)/, '');
