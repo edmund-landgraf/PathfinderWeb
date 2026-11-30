@@ -84,6 +84,38 @@ if (!monsterDescription.includes('Wrecker demons')) {
   failures.push('monster description missing prose');
 }
 
+const traitThenSection = `# Vhalek Bramble Guardian
+
+Rare Large Construct Mindless
+
+---
+
+**HP** 45
+
+**AC** 20
+
+## Description
+
+A bramble guardian stands watch over the hedge. It does not speak.
+`;
+const sectionDescription = extractMarkdownDescriptionMonster(traitThenSection);
+if (!sectionDescription.startsWith('A bramble guardian')) {
+  failures.push('## Description section was not preferred over the trait line');
+}
+if (sectionDescription.includes('Rare Large')) {
+  failures.push('trait line leaked into the description section');
+}
+
+const traitOnly = `# Creature\n\nRare Large Construct Mindless\n\n---\n\n**HP** 45\n`;
+if (extractMarkdownDescriptionMonster(traitOnly) !== '') {
+  failures.push('trait-only lead-in was shown as description prose');
+}
+
+const leadingProse = `# Creature\n\nThe guardian watches the path.\n\n---\n\n**HP** 10\n`;
+if (!extractMarkdownDescriptionMonster(leadingProse).includes('watches the path')) {
+  failures.push('prose above the divider was dropped');
+}
+
 if (failures.length) {
   console.error('Unit test failures:');
   failures.forEach((failure) => console.error(`  - ${failure}`));

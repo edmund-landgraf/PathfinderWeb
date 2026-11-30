@@ -46,9 +46,43 @@ function isFeatsEquipSpellsDescriptionEnd(trimmed) {
   return trimmed === '---' || trimmed.startsWith('## ');
 }
 
+function isNarrativeProse(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || !/[a-zA-Z]/.test(trimmed)) return false;
+  return /[.!?]/.test(trimmed);
+}
+
+/** A single capitalized trait line such as "Rare Large Construct Mindless". */
+function isTraitLineOnly(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.includes('\n')) return false;
+  if (/[.!?,:;]/.test(trimmed)) return false;
+  const words = trimmed.split(/\s+/);
+  if (words.length > 16) return false;
+  return words.every((word) => /^[A-Z][\w'’-]*$/.test(word));
+}
+
+function extractHeadingSection(normalized, heading) {
+  const lines = normalized.split('\n');
+  const marker = `## ${heading}`.toLowerCase();
+  const start = lines.findIndex((line) => line.trim().toLowerCase() === marker);
+  if (start === -1) return '';
+
+  const body = [];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const trimmed = lines[index].trim();
+    if (trimmed.startsWith('## ') || trimmed === '---') break;
+    body.push(lines[index]);
+  }
+  return body.join('\n').trim();
+}
+
 export function extractMarkdownDescriptionMonster(rawMD) {
   const normalized = normalizeRawMD(rawMD);
   if (!normalized) return '';
+
+  const headed = extractHeadingSection(normalized, 'Description');
+  if (isNarrativeProse(headed)) return headed;
 
   const withoutTitle = normalized.replace(/^# .*(?:\n+|$)/, '').trimStart();
   const lines = withoutTitle.split('\n');
@@ -61,7 +95,9 @@ export function extractMarkdownDescriptionMonster(rawMD) {
   }
 
   const description = descriptionLines.join('\n').trim();
-  return description && /[a-zA-Z]/.test(description) ? description : '';
+  if (!description || !/[a-zA-Z]/.test(description)) return '';
+  if (isTraitLineOnly(description)) return '';
+  return description;
 }
 
 export function extractMarkdownRemainderMonster(rawMD) {

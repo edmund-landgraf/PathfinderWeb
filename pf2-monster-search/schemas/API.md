@@ -249,6 +249,13 @@ curl "http://localhost:3333/api/monsters?name=dragon&levelMin=5&levelMax=15&fami
 }
 ```
 
+There is no separate description column. Narrative prose lives in `RawMD` on `GET /api/monsters/:monsterId` and `GET /api/user-monsters/:userMonsterId`. The direct-view Description panel uses that markdown only:
+
+1. The body of a `## Description` section, when that body contains sentence prose.
+2. Otherwise the text after the `#` title and before the first structural marker (`---`, `##`, `**Source**`, an image, or a table).
+
+A single trait line such as `Rare Large Construct Mindless` is not shown as the description. Traits, defenses, and abilities stay in the stat block after that marker. Writes accept `description` as an alias for `rawMD`; it is stored in `RawMD`, not in its own field.
+
 ---
 
 ### `GET /api/npcs`
