@@ -202,9 +202,15 @@ export function omitHeavyFields(row) {
   return copy;
 }
 
+const CUSTOM_ART_URL = /\/api\/(user-monsters|user-equipment|custom-feats|custom-spells)\//i;
+
+export function isCustomArtUrl(url) {
+  return CUSTOM_ART_URL.test(String(url || ''));
+}
+
 export function hideArtUrls(rows) {
   for (const row of rows || []) {
-    if (row && 'ImageUrl' in row) row.ImageUrl = null;
+    if (row && 'ImageUrl' in row && !isCustomArtUrl(row.ImageUrl)) row.ImageUrl = null;
   }
   return rows;
 }

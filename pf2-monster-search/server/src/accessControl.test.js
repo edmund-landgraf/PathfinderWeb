@@ -9,6 +9,8 @@ import {
   createAttemptLimiter,
   debugSqlEnabled,
   digestEqual,
+  hideArtUrls,
+  isCustomArtUrl,
   parsePage,
   passwordMatches,
   searchPayload,
@@ -56,6 +58,23 @@ async function request(port, path, { method = 'GET', ip = '203.0.113.10', body, 
   if (text) json = JSON.parse(text);
   return { response, text, json };
 }
+
+test('locked art keeps custom image urls and clears canon urls', () => {
+  const rows = [
+    { ImageUrl: '/api/user-monsters/4/image/thumb' },
+    { ImageUrl: '/api/user-equipment/2/image/thumb' },
+    { ImageUrl: '/api/custom-feats/8/image/thumb' },
+    { ImageUrl: '/api/custom-spells/3/image' },
+    { ImageUrl: '/api/monsters/9/image/thumb' }
+  ];
+  hideArtUrls(rows);
+  assert.equal(isCustomArtUrl(rows[0].ImageUrl), true);
+  assert.equal(rows[0].ImageUrl, '/api/user-monsters/4/image/thumb');
+  assert.equal(rows[1].ImageUrl, '/api/user-equipment/2/image/thumb');
+  assert.equal(rows[2].ImageUrl, '/api/custom-feats/8/image/thumb');
+  assert.equal(rows[3].ImageUrl, '/api/custom-spells/3/image');
+  assert.equal(rows[4].ImageUrl, null);
+});
 
 test('digest compare accepts equal secrets and rejects different lengths without throwing', () => {
   assert.equal(digestEqual('same-password', 'same-password'), true);

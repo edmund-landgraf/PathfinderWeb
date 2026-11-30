@@ -4779,6 +4779,10 @@ function splitEntityFields(record) {
   return { rawMD, normalFields, rawFields };
 }
 
+function isCustomArtUrl(url) {
+  return /\/api\/(user-monsters|user-equipment|custom-feats|custom-spells)\//i.test(String(url || ''));
+}
+
 function MonsterArtThumbnail({ imageUrl, alt = '', size = 18, className = '' }) {
   const { artEnabled } = useArt();
   const [failed, setFailed] = useState(false);
@@ -4792,7 +4796,7 @@ function MonsterArtThumbnail({ imageUrl, alt = '', size = 18, className = '' }) 
     setSrc(imageUrl);
   }, [imageUrl]);
 
-  if (!artEnabled) return emptyFrame;
+  if (!artEnabled && !isCustomArtUrl(imageUrl)) return emptyFrame;
 
   if (!src || failed) {
     return className.includes('detailArt')
@@ -4839,7 +4843,7 @@ function ModalArt({ imageUrl, fallbackUrl = '', alt, fallbackIcon, onImageOpen, 
     setMenu({ x: event.clientX, y: event.clientY });
   }
 
-  if (!artEnabled && !(canUpload && onEmptyClick)) {
+  if (!artEnabled && !isCustomArtUrl(imageUrl) && !(canUpload && onEmptyClick)) {
     return <div className="modal-no-art" aria-hidden="true" />;
   }
 
@@ -5117,8 +5121,9 @@ function MonsterModal({ monster, onClose, onArtUploaded }) {
   const { rawMD, normalFields, rawFields } = splitEntityFields(monster);
   const descriptionMD = useMemo(() => extractMarkdownDescriptionMonster(rawMD), [rawMD]);
   const { artEnabled, artCanUpload, adminEnabled } = useArt();
-  const imageUrl = artEnabled ? getMonsterImageUrl(monster, 'full') : '';
-  const fallbackImageUrl = artEnabled && monster.ImageUrl && monster.ImageUrl !== imageUrl
+  const showArt = artEnabled || isCustomArtUrl(monster.ImageUrl);
+  const imageUrl = showArt ? getMonsterImageUrl(monster, 'full') : '';
+  const fallbackImageUrl = showArt && monster.ImageUrl && monster.ImageUrl !== imageUrl
     ? monster.ImageUrl
     : '';
 
