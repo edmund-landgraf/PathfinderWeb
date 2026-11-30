@@ -98,7 +98,7 @@ export function createArtGuardrails(opts) {
   function uploadHandler(type) {
     return async (req, res) => {
       const id = Number(req.params.monsterId ?? req.params.userMonsterId ?? req.params.userEquipmentId);
-      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid id' });
+      if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) return res.status(400).json({ error: 'Invalid id' });
 
       const admin = isAdmin(req);
       const session = admin ? null : (opts.artUploadsEnabled ? getArtSession(req) : null);
@@ -114,6 +114,17 @@ export function createArtGuardrails(opts) {
         }
       }
 
+      // This route is intentionally artwork-only. Never accept stat fields or
+      // two competing image payloads for custom creature updates.
+      if (type === 'user-monster') {
+        const body = req.body;
+        if (!body || typeof body !== 'object' || Array.isArray(body) ||
+            Object.keys(body).length !== 1 ||
+            !['imageBase64', 'imageDataUrl'].includes(Object.keys(body)[0]) ||
+            typeof Object.values(body)[0] !== 'string') {
+          return res.status(400).json({ error: 'Provide exactly one imageDataUrl or imageBase64 field; creature stats cannot be updated here.' });
+        }
+      }
       let image;
       try {
         image = await sanitizeImage(decodeUploadBody(req.body || {}, cfg.intakeBytes), cfg);
@@ -133,10 +144,22 @@ export function createArtGuardrails(opts) {
         tx = new sql.Transaction(p);
         await tx.begin();
         const prev = await readCurrentArt(new sql.Request(tx), type, id);
-        await writeArt(new sql.Request(tx), sql, type, id, { image: image.buffer, contentType: image.contentType, rowExists: prev.rowExists });
+        // The locked read, not the earlier existence probe, is authoritative
+        // for custom rows. Deletion during image preparation must not produce
+        // a successful upload or orphaned audit entry.
+        if (type !== 'monster' && !prev.rowExists) {
+          await tx.rollback(); tx = null;
+          return res.status(404).json({ error: type === 'user-equipment' ? 'Item not found' : 'Creature not found' });
+        }
+        const written = await writeArt(new sql.Request(tx), sql, type, id, { image: image.buffer, contentType: image.contentType, rowExists: prev.rowExists });
+        if (type !== 'monster' && written.rowsAffected?.[0] !== 1) {
+          await tx.rollback(); tx = null;
+          return res.status(404).json({ error: type === 'user-equipment' ? 'Item not found' : 'Creature not found' });
+        }
+        const sha256 = createHash('sha256').update(image.buffer).digest('hex');
         await new sql.Request(tx)
           .input('type', sql.NVarChar(20), type).input('id', sql.Int, id)
-          .input('sha', sql.Char(64), createHash('sha256').update(image.buffer).digest('hex'))
+          .input('sha', sql.Char(64), sha256)
           .input('ct', sql.NVarChar(100), image.contentType).input('bytes', sql.Int, image.buffer.length)
           .input('w', sql.Int, image.width).input('h', sql.Int, image.height)
           .input('prevRow', sql.Bit, prev.rowExists && type === 'monster')
@@ -155,7 +178,9 @@ export function createArtGuardrails(opts) {
 
         if (status === 'pending') pending.set(key(type, id), Date.now()); else pending.delete(key(type, id));
         onImageChanged(type, id);
-        res.json({ ok: true, status, imageUrl: `${artBasePath(type, id)}/image/thumb` });
+        res.json({ ok: true, status, imageUrl: `${artBasePath(type, id)}/image/thumb`,
+          targetId: id, sha256, byteLength: image.buffer.length, contentType: image.contentType,
+          width: image.width, height: image.height });
       } catch (err) {
         if (tx) await tx.rollback().catch(() => {});
         httpError(res, err);

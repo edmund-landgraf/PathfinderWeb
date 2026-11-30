@@ -130,3 +130,12 @@ Admin API (admin cookie required):
 The client has a minimal **Settings > Review uploaded art** panel when admin is unlocked.
 
 **Migration:** `pf2.ArtUpload` is created automatically on first use (`IF OBJECT_ID ... IS NULL`). No changes to existing tables. Run `npm install` in `server/` to get `sharp`. Before deploying, set `ART_PASSWORDS` (or keep `ENABLE_ART_PWD`, which becomes v1) and a strong `ART_COOKIE_SECRET` (admin uses `ADMIN_UNLOCK_SECRET`/`ADMIN_COOKIE_SECRET`; client IP uses `TRUST_PROXY_HOPS`). Existing art cookies (old format) stop working after deploy, so partners need to re-enter the art password once.
+
+
+### Atomic custom creature artwork updates
+
+Use `PUT /api/user-monsters/:userMonsterId/image` with exactly one `imageDataUrl` (or `imageBase64`) string. The positive user-monster ID identifies an existing record; no creature is created. Existing art/admin authorization, rate limits, sanitizer and review queue remain in force. Do not send creature fields or a full stat-block snapshot. Only Image, ImageContentType and UpdatedAt are changed, in the same transaction as the audit record; a locked read verifies the target exists before writing. Concurrent stat-only edits therefore do not get overwritten by an artwork request. A missing target returns 404 with no audit entry. Mixed fields return 400.
+
+The response includes `targetId`, `sha256`, `byteLength`, `contentType`, `width` and `height` for the committed sanitized artwork, in addition to the existing `ok`, `status` and `imageUrl`. The sanitized image can differ from the input bytes. For acceptance, fetch `GET /api/user-monsters/:userMonsterId/image` (full image, not thumbnail) with the same authorized session and compare its SHA-256 to the returned digest. An intervening artwork replacement may produce a different digest; inspect before retrying. Deploy the PF2 endpoint before the AMBA caller that requires this receipt.
+
+Run `npm --prefix server test` from the PF2 project for the handler tests. The SQL transaction-double tests assert the actual image-only statement, audit rollback, missing-target behavior, and preservation of an intervening stat edit. A real SQL Server acceptance test must additionally run a concurrent stat-only PATCH and image PUT against a disposable custom creature, verify both persisted, check the audit and compare full-image digest. No production creature is needed for this test.
