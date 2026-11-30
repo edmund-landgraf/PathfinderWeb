@@ -628,7 +628,7 @@ function buildUserMonsterPayload(body) {
     weaknesses: cleanString(body?.weaknesses ?? body?.Weaknesses, 8000),
     speed: cleanString(body?.speed ?? body?.Speed, 8000),
     rawMD: formatUserMonsterRawMD(
-      cleanString(body?.rawMD ?? body?.RawMD ?? body?.description, 100000),
+      cleanString(body?.rawMD ?? body?.rawMd ?? body?.RawMD ?? body?.description ?? body?.Description, 100000),
       name
     ),
     image: parseImagePayload(body)
@@ -3129,6 +3129,10 @@ async function upsertUserMonster(req, res, { routeLabel, userMonsterIdFromRoute 
     }
 
     const row = await fetchUserMonsterById(pool, userMonsterId);
+    if (rawMdRequested(body) && (row?.RawMD ?? null) !== (payload.rawMD ?? null)) {
+      res.status(409).json({ error: 'RawMD was not saved.', code: 'NOT_PERSISTED' });
+      return;
+    }
     logValue(created ? 'Created user monster:' : 'Updated user monster:', userMonsterId);
     logValue('Elapsed ms:', Date.now() - started);
     res.status(created ? 201 : 200).json(presentCreature(row));
@@ -3417,8 +3421,14 @@ const USER_MONSTER_PATCH_FIELDS = [
   { keys: ['resistances', 'Resistances'], column: 'Resistances', kind: 'string', max: 8000, sqlType: () => sql.NVarChar(sql.MAX) },
   { keys: ['weaknesses', 'Weaknesses'], column: 'Weaknesses', kind: 'string', max: 8000, sqlType: () => sql.NVarChar(sql.MAX) },
   { keys: ['speed', 'Speed'], column: 'Speed', kind: 'string', max: 8000, sqlType: () => sql.NVarChar(sql.MAX) },
-  { keys: ['rawMD', 'RawMD', 'description'], column: 'RawMD', kind: 'string', max: 100000, sqlType: () => sql.NVarChar(sql.MAX) }
+  { keys: ['rawMD', 'rawMd', 'RawMD', 'description', 'Description'], column: 'RawMD', kind: 'string', max: 100000, sqlType: () => sql.NVarChar(sql.MAX) }
 ];
+
+function rawMdRequested(body) {
+  return ['rawMD', 'rawMd', 'RawMD', 'description', 'Description'].some((key) => (
+    Object.prototype.hasOwnProperty.call(body || {}, key)
+  ));
+}
 
 function firstBodyValue(body, keys) {
   for (const key of keys) {
@@ -3460,6 +3470,7 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
   const sets = [];
   let pool;
   let request;
+  let expectedRawMd;
 
   try {
     pool = await getPool();
@@ -3474,6 +3485,7 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
         res.status(400).json({ error: 'Name is required.' });
         return;
       }
+      if (field.column === 'RawMD') expectedRawMd = value;
       const param = `p${sets.length}`;
       request.input(param, field.sqlType(), value);
       sets.push(`${field.column} = @${param}`);
@@ -3511,6 +3523,10 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
       return;
     }
     const row = await fetchUserMonsterById(pool, userMonsterId);
+    if (expectedRawMd !== undefined && (row?.RawMD ?? null) !== expectedRawMd) {
+      res.status(409).json({ error: 'RawMD was not saved.', code: 'NOT_PERSISTED' });
+      return;
+    }
     res.json(presentCreature(row));
   } catch (err) {
     logError(err);
