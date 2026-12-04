@@ -57,38 +57,124 @@ BEGIN
   ALTER TABLE pf2.ArtUpload DROP CONSTRAINT CK_ArtUpload_TargetType;
   ALTER TABLE pf2.ArtUpload ADD CONSTRAINT CK_ArtUpload_TargetType
     CHECK (TargetType IN (N'monster', N'user-monster', N'user-equipment'));
-END;`;
+END;
+
+IF COL_LENGTH(N'pf2.ArtUpload', N'ImageSlot') IS NULL
+  ALTER TABLE pf2.ArtUpload ADD ImageSlot nvarchar(20) NULL;
+
+IF COL_LENGTH(N'pf2.MonsterImage', N'OpaqueImage') IS NULL
+  ALTER TABLE pf2.MonsterImage ADD OpaqueImage varbinary(max) NULL;
+IF COL_LENGTH(N'pf2.MonsterImage', N'TransparentImage') IS NULL
+  ALTER TABLE pf2.MonsterImage ADD TransparentImage varbinary(max) NULL;
+
+IF COL_LENGTH(N'pf2.UserMonster', N'OpaqueImage') IS NULL
+  ALTER TABLE pf2.UserMonster ADD OpaqueImage varbinary(max) NULL;
+IF COL_LENGTH(N'pf2.UserMonster', N'TransparentImage') IS NULL
+  ALTER TABLE pf2.UserMonster ADD TransparentImage varbinary(max) NULL;
+IF COL_LENGTH(N'pf2.UserMonster', N'OpaqueContentType') IS NULL
+  ALTER TABLE pf2.UserMonster ADD OpaqueContentType nvarchar(100) NULL;
+IF COL_LENGTH(N'pf2.UserMonster', N'TransparentContentType') IS NULL
+  ALTER TABLE pf2.UserMonster ADD TransparentContentType nvarchar(100) NULL;`;
 
 export async function readCurrentArt(request, type, id) {
   request.input('id', id);
   if (type === 'monster') {
     const r = await request.query(`
-      SELECT MonsterImage AS Image, MonsterThumbnail AS Thumb, CAST(NULL AS nvarchar(100)) AS ContentType
+      SELECT MonsterImage AS Image, MonsterThumbnail AS Thumb, CAST(NULL AS nvarchar(100)) AS ContentType,
+        OpaqueImage, TransparentImage
       FROM pf2.MonsterImage WITH (UPDLOCK, HOLDLOCK) WHERE MonsterID = @id;`);
     const row = r.recordset?.[0];
-    return { rowExists: Boolean(row), image: row?.Image || null, thumb: row?.Thumb || null, contentType: null };
+    return {
+      rowExists: Boolean(row),
+      image: row?.Image || null,
+      thumb: row?.Thumb || null,
+      contentType: null,
+      opaque: row?.OpaqueImage || null,
+      transparent: row?.TransparentImage || null,
+      opaqueType: null,
+      transparentType: null
+    };
   }
   const table = type === 'user-equipment' ? 'pf2.UserEquipment' : 'pf2.UserMonster';
   const idColumn = type === 'user-equipment' ? 'UserEquipmentId' : 'UserMonsterId';
+  const slotColumns = type === 'user-monster'
+    ? ', OpaqueImage, TransparentImage, OpaqueContentType, TransparentContentType'
+    : '';
   const r = await request.query(`
-    SELECT Image, ImageContentType AS ContentType
+    SELECT Image, ImageContentType AS ContentType${slotColumns}
     FROM ${table} WITH (UPDLOCK, HOLDLOCK) WHERE ${idColumn} = @id;`);
   const row = r.recordset?.[0];
-  return { rowExists: Boolean(row), image: row?.Image || null, thumb: null, contentType: row?.ContentType || null };
+  return {
+    rowExists: Boolean(row),
+    image: row?.Image || null,
+    thumb: null,
+    contentType: row?.ContentType || null,
+    opaque: row?.OpaqueImage || null,
+    transparent: row?.TransparentImage || null,
+    opaqueType: row?.OpaqueContentType || null,
+    transparentType: row?.TransparentContentType || null
+  };
 }
 
-export async function writeArt(request, sql, type, id, { image, thumb, contentType, rowExists, deleteRow }) {
+const SLOT_ASSIGN = `
+  OpaqueImage = CASE
+    WHEN @slot = N'opaque' THEN @image
+    WHEN @otherSlot = N'opaque' THEN @other
+    ELSE OpaqueImage END,
+  TransparentImage = CASE
+    WHEN @slot = N'transparent' THEN @image
+    WHEN @otherSlot = N'transparent' THEN @other
+    ELSE TransparentImage END`;
+
+export async function writeArt(request, sql, type, id, { image, thumb, contentType, rowExists, deleteRow, slot, otherSlot, otherImage, otherContentType, clearSlots }) {
   request.input('id', sql.Int, id)
     .input('image', sql.VarBinary(sql.MAX), image)
     .input('thumb', sql.VarBinary(sql.MAX), thumb ?? image)
-    .input('ct', sql.NVarChar(100), contentType);
+    .input('ct', sql.NVarChar(100), contentType)
+    .input('slot', sql.NVarChar(20), slot || null)
+    .input('otherSlot', sql.NVarChar(20), otherSlot || null)
+    .input('other', sql.VarBinary(sql.MAX), otherImage ?? null)
+    .input('otherCt', sql.NVarChar(100), otherContentType ?? null);
   if (type === 'monster') {
     if (deleteRow) return request.query('DELETE FROM pf2.MonsterImage WHERE MonsterID = @id;');
+    if (slot) {
+      const legacy = `COALESCE(
+        CASE WHEN @slot = N'opaque' THEN @image WHEN @otherSlot = N'opaque' THEN @other ELSE OpaqueImage END,
+        CASE WHEN @slot = N'transparent' THEN @image WHEN @otherSlot = N'transparent' THEN @other ELSE TransparentImage END)`;
+      if (rowExists) {
+        return request.query(`UPDATE pf2.MonsterImage SET ${SLOT_ASSIGN}, MonsterImage = ${legacy}, MonsterThumbnail = ${legacy} WHERE MonsterID = @id;`);
+      }
+      return request.query(`INSERT INTO pf2.MonsterImage (MonsterID, MonsterImage, MonsterThumbnail, OpaqueImage, TransparentImage)
+        VALUES (@id, @image, @thumb,
+          CASE WHEN @slot = N'opaque' THEN @image ELSE @other END,
+          CASE WHEN @slot = N'transparent' THEN @image ELSE @other END);`);
+    }
+    if (clearSlots) {
+      return request.query(`UPDATE pf2.MonsterImage SET MonsterImage = NULL, MonsterThumbnail = NULL, OpaqueImage = NULL, TransparentImage = NULL WHERE MonsterID = @id;`);
+    }
     if (rowExists) return request.query('UPDATE pf2.MonsterImage SET MonsterImage = @image, MonsterThumbnail = @thumb WHERE MonsterID = @id;');
     return request.query('INSERT INTO pf2.MonsterImage (MonsterID, MonsterImage, MonsterThumbnail) VALUES (@id, @image, @thumb);');
   }
   const table = type === 'user-equipment' ? 'pf2.UserEquipment' : 'pf2.UserMonster';
   const idColumn = type === 'user-equipment' ? 'UserEquipmentId' : 'UserMonsterId';
+  if (type === 'user-monster' && slot) {
+    const legacyImage = `COALESCE(
+      CASE WHEN @slot = N'opaque' THEN @image WHEN @otherSlot = N'opaque' THEN @other ELSE OpaqueImage END,
+      CASE WHEN @slot = N'transparent' THEN @image WHEN @otherSlot = N'transparent' THEN @other ELSE TransparentImage END)`;
+    const legacyType = `COALESCE(
+      CASE WHEN @slot = N'opaque' THEN @ct WHEN @otherSlot = N'opaque' THEN @otherCt ELSE OpaqueContentType END,
+      CASE WHEN @slot = N'transparent' THEN @ct WHEN @otherSlot = N'transparent' THEN @otherCt ELSE TransparentContentType END)`;
+    return request.query(`UPDATE pf2.UserMonster SET ${SLOT_ASSIGN},
+      OpaqueContentType = CASE WHEN @slot = N'opaque' THEN @ct WHEN @otherSlot = N'opaque' THEN @otherCt ELSE OpaqueContentType END,
+      TransparentContentType = CASE WHEN @slot = N'transparent' THEN @ct WHEN @otherSlot = N'transparent' THEN @otherCt ELSE TransparentContentType END,
+      Image = ${legacyImage}, ImageContentType = ${legacyType}, UpdatedAt = SYSUTCDATETIME()
+      WHERE UserMonsterId = @id;`);
+  }
+  if (type === 'user-monster' && clearSlots) {
+    return request.query(`UPDATE pf2.UserMonster SET Image = NULL, ImageContentType = NULL,
+      OpaqueImage = NULL, TransparentImage = NULL, OpaqueContentType = NULL, TransparentContentType = NULL,
+      UpdatedAt = SYSUTCDATETIME() WHERE UserMonsterId = @id;`);
+  }
   return request.query(`UPDATE ${table} SET Image = @image, ImageContentType = @ct, UpdatedAt = SYSUTCDATETIME() WHERE ${idColumn} = @id;`);
 }
 

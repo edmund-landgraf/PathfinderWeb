@@ -308,6 +308,14 @@ function ensureUserMonsterSchema(pool) {
       BEGIN
         ALTER TABLE pf2.UserMonster ADD AonUrl nvarchar(2048) NULL;
       END;
+      IF COL_LENGTH(N'pf2.UserMonster', N'OpaqueImage') IS NULL
+        ALTER TABLE pf2.UserMonster ADD OpaqueImage varbinary(max) NULL;
+      IF COL_LENGTH(N'pf2.UserMonster', N'TransparentImage') IS NULL
+        ALTER TABLE pf2.UserMonster ADD TransparentImage varbinary(max) NULL;
+      IF COL_LENGTH(N'pf2.UserMonster', N'OpaqueContentType') IS NULL
+        ALTER TABLE pf2.UserMonster ADD OpaqueContentType nvarchar(100) NULL;
+      IF COL_LENGTH(N'pf2.UserMonster', N'TransparentContentType') IS NULL
+        ALTER TABLE pf2.UserMonster ADD TransparentContentType nvarchar(100) NULL;
     `).catch((err) => {
       userMonsterSchemaPromise = null;
       throw err;
@@ -680,7 +688,8 @@ function bindUserMonsterInputs(request, payload, { includeImage = true } = {}) {
   if (includeImage) {
     request
       .input('image', sql.VarBinary(sql.MAX), payload.image.buffer)
-      .input('imageContentType', sql.NVarChar(100), payload.image.contentType);
+      .input('imageContentType', sql.NVarChar(100), payload.image.contentType)
+      .input('imageSlot', sql.NVarChar(20), payload.image.transparent ? 'transparent' : 'opaque');
   }
 
   return request;
@@ -693,7 +702,8 @@ async function insertUserMonster(pool, payload) {
       IsUnique, IsNPC, Perception, Senses, Languages, Skills, Items,
       StrMod, DexMod, ConMod, IntMod, WisMod, ChaMod,
       AC, Fortitude, Reflex, Will, HP,
-      Immunities, Resistances, Weaknesses, Speed, RawMD, Image, ImageContentType
+      Immunities, Resistances, Weaknesses, Speed, RawMD, Image, ImageContentType,
+      OpaqueImage, OpaqueContentType, TransparentImage, TransparentContentType
     )
     OUTPUT INSERTED.UserMonsterId
     VALUES (
@@ -701,7 +711,11 @@ async function insertUserMonster(pool, payload) {
       @isUnique, @isNpc, @perception, @senses, @languages, @skills, @items,
       @strMod, @dexMod, @conMod, @intMod, @wisMod, @chaMod,
       @ac, @fortitude, @reflex, @will, @hp,
-      @immunities, @resistances, @weaknesses, @speed, @rawMD, @image, @imageContentType
+      @immunities, @resistances, @weaknesses, @speed, @rawMD, @image, @imageContentType,
+      CASE WHEN @imageSlot = N'opaque' THEN @image END,
+      CASE WHEN @imageSlot = N'opaque' THEN @imageContentType END,
+      CASE WHEN @imageSlot = N'transparent' THEN @image END,
+      CASE WHEN @imageSlot = N'transparent' THEN @imageContentType END
     );
   `);
   return result.recordset?.[0]?.UserMonsterId;
@@ -713,8 +727,16 @@ async function updateUserMonster(pool, userMonsterId, payload) {
   request.input('userMonsterId', sql.Int, userMonsterId);
   const imageSql = includeImage
     ? `,
-        Image = @image,
-        ImageContentType = @imageContentType`
+        OpaqueImage = CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END,
+        OpaqueContentType = CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END,
+        TransparentImage = CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END,
+        TransparentContentType = CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END,
+        Image = COALESCE(
+          CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END,
+          CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END),
+        ImageContentType = COALESCE(
+          CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END,
+          CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END)`
     : '';
 
   const result = await request.query(`
@@ -3500,9 +3522,17 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
       if (image.buffer) {
         request.input('image', sql.VarBinary(sql.MAX), image.buffer);
         request.input('imageContentType', sql.NVarChar(100), image.contentType);
-        sets.push('Image = @image', 'ImageContentType = @imageContentType');
+        request.input('imageSlot', sql.NVarChar(20), image.transparent ? 'transparent' : 'opaque');
+        sets.push(
+          `OpaqueImage = CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END`,
+          `OpaqueContentType = CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END`,
+          `TransparentImage = CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END`,
+          `TransparentContentType = CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END`,
+          `Image = COALESCE(CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END, CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END)`,
+          `ImageContentType = COALESCE(CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END, CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END)`
+        );
       } else {
-        sets.push('Image = NULL', 'ImageContentType = NULL');
+        sets.push('Image = NULL', 'ImageContentType = NULL', 'OpaqueImage = NULL', 'TransparentImage = NULL', 'OpaqueContentType = NULL', 'TransparentContentType = NULL');
       }
     }
   } catch (err) {
@@ -3600,7 +3630,10 @@ app.delete('/api/user-monsters/:userMonsterId/image', async (req, res) => {
       .input('userMonsterId', sql.Int, userMonsterId)
       .query(`
         UPDATE pf2.UserMonster
-        SET Image = NULL, ImageContentType = NULL, UpdatedAt = SYSUTCDATETIME()
+        SET Image = NULL, ImageContentType = NULL,
+            OpaqueImage = NULL, TransparentImage = NULL,
+            OpaqueContentType = NULL, TransparentContentType = NULL,
+            UpdatedAt = SYSUTCDATETIME()
         WHERE UserMonsterId = @userMonsterId;
       `);
     if (!result.rowsAffected?.[0]) {
@@ -3670,13 +3703,20 @@ async function sendUserMonsterImage(req, res, { cacheControl }) {
   try {
     const pool = await getPool();
     await ensureUserMonsterSchema(pool);
+    const slot = req.query.slot;
+    if (slot !== undefined && slot !== 'opaque' && slot !== 'transparent') {
+      res.status(400).json({ error: 'slot must be opaque or transparent' });
+      return;
+    }
+    const imageColumn = slot === 'opaque' ? 'OpaqueImage' : slot === 'transparent' ? 'TransparentImage' : 'Image';
+    const typeColumn = slot === 'opaque' ? 'OpaqueContentType' : slot === 'transparent' ? 'TransparentContentType' : 'ImageContentType';
     const result = await pool.request()
       .input('userMonsterId', sql.Int, userMonsterId)
       .query(`
-        SELECT Image, ImageContentType
+        SELECT ${imageColumn} AS Image, ${typeColumn} AS ImageContentType
         FROM pf2.UserMonster
         WHERE UserMonsterId = @userMonsterId
-          AND Image IS NOT NULL;
+          AND ${imageColumn} IS NOT NULL;
       `);
 
     const buffer = result.recordset?.[0]?.Image;
@@ -4197,7 +4237,12 @@ app.get('/api/monsters/:monsterId/image', async (req, res) => {
 
   try {
     const pool = await getPool();
-    const image = await fetchMonsterImageFromDb(pool, monsterId);
+    const slot = req.query.slot;
+    if (slot !== undefined && slot !== 'opaque' && slot !== 'transparent') {
+      res.status(400).json({ error: 'slot must be opaque or transparent' });
+      return;
+    }
+    const image = await fetchMonsterImageFromDb(pool, monsterId, slot);
 
     if (!image) {
       res.setHeader('Cache-Control', imageCacheControl('public, max-age=300'));

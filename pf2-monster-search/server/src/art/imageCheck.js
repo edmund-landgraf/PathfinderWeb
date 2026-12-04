@@ -31,6 +31,31 @@ export function decodeUploadBody(body, maxBytes) {
 
 const INPUT_MAX_EDGE = 16000;
 
+// True only when some pixel is actually see-through. An unused alpha channel does not count.
+export async function imageHasTransparency(buf) {
+  try {
+    const meta = await sharp(buf, { failOn: 'none' }).metadata();
+    if (!meta.hasAlpha || meta.format === 'jpeg') return false;
+    const { data } = await sharp(buf, { failOn: 'none' })
+      .rotate()
+      .resize(64, 64, { fit: 'fill' })
+      .ensureAlpha()
+      .extractChannel('alpha')
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    for (let i = 0; i < data.length; i += 1) {
+      if (data[i] < 250) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export async function imageSlot(buf) {
+  return (await imageHasTransparency(buf)) ? 'transparent' : 'opaque';
+}
+
 async function renderImage(buf, opts, { edge, format, quality }) {
   let pipeline = sharp(buf, opts).rotate();
   if (edge) {
@@ -64,6 +89,7 @@ export async function sanitizeImage(buf, { maxBytes, maxDimension, intakeBytes }
     throw fail(`Image dimensions must be at most ${INPUT_MAX_EDGE}px on a side.`, 413);
   }
 
+  const transparent = await imageHasTransparency(buf);
   const native = { png: 'png', jpeg: 'jpeg', webp: 'webp' }[meta.format];
   const longest = Math.max(meta.width, meta.height);
   const fitEdge = Math.min(maxDimension, longest);
@@ -74,18 +100,21 @@ export async function sanitizeImage(buf, { maxBytes, maxDimension, intakeBytes }
     throw fail('Image could not be re-encoded.', 415);
   }
   if (out.data.length <= maxBytes) {
-    return { buffer: out.data, contentType: type, width: out.info.width, height: out.info.height };
+    return { buffer: out.data, contentType: type, width: out.info.width, height: out.info.height, transparent };
   }
 
   const edges = [...new Set([fitEdge, 2048, 1600, 1200, 800].filter((edge) => edge <= fitEdge && edge > 0))];
+  // JPEG has no alpha. A cutout stays PNG or WebP so it still lands in the transparent slot.
+  const formats = transparent ? ['webp', 'png'] : ['webp', 'jpeg'];
   try {
     for (const edge of edges) {
-      for (const format of ['webp', 'jpeg']) {
-        for (const quality of [82, 70, 58, 45]) {
+      for (const format of formats) {
+        const qualities = format === 'png' ? [9] : [82, 70, 58, 45];
+        for (const quality of qualities) {
           out = await renderImage(buf, opts, { edge, format, quality });
           if (out.data.length <= maxBytes) {
-            const contentType = format === 'jpeg' ? 'image/jpeg' : 'image/webp';
-            return { buffer: out.data, contentType, width: out.info.width, height: out.info.height };
+            const contentType = format === 'jpeg' ? 'image/jpeg' : format === 'png' ? 'image/png' : 'image/webp';
+            return { buffer: out.data, contentType, width: out.info.width, height: out.info.height, transparent };
           }
         }
       }

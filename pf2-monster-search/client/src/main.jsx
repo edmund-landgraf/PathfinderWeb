@@ -3060,8 +3060,13 @@ function CreatureSearchPage({
     setSelectedMonster(monster);
   }
 
-  function handleArtUploaded(monster, imageUrl) {
-    const next = { ...monster, ImageUrl: imageUrl };
+  function handleArtUploaded(monster, imageUrl, slots = {}) {
+    const next = {
+      ...monster,
+      ImageUrl: imageUrl,
+      ImageUrlOpaque: slots.ImageUrlOpaque ?? monster.ImageUrlOpaque ?? null,
+      ImageUrlTransparent: slots.ImageUrlTransparent ?? monster.ImageUrlTransparent ?? null
+    };
     setSelectedMonster(next);
     setSelected((prev) => (prev?.MonsterId === monster.MonsterId ? next : prev));
     setRows((prev) => prev.map((row) => (row.MonsterId === monster.MonsterId ? { ...row, ImageUrl: imageUrl } : row)));
@@ -4823,18 +4828,22 @@ function MonsterArtThumbnail({ imageUrl, alt = '', size = 18, className = '' }) 
   );
 }
 
-function ModalArt({ imageUrl, fallbackUrl = '', alt, fallbackIcon, onImageOpen, canUpload = false, canReplace = false, onEmptyClick }) {
+function ModalArt({ imageUrl, imageUrls, fallbackUrl = '', alt, fallbackIcon, onImageOpen, canUpload = false, canReplace = false, onEmptyClick }) {
   const { artEnabled } = useArt();
+  const slides = (Array.isArray(imageUrls) ? imageUrls : [imageUrl]).filter(Boolean);
+  const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState(false);
-  const [src, setSrc] = useState(imageUrl);
+  const [src, setSrc] = useState(slides[0] || '');
   const [menu, setMenu] = useState(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const slideKey = slides.join('|');
 
   useEffect(() => {
-    setSrc(imageUrl);
+    setIndex(0);
+    setSrc(slides[0] || '');
     setFailed(false);
     setMenu(null);
-  }, [imageUrl]);
+  }, [slideKey]);
 
   function openReplaceMenu(event) {
     if (!canReplace || !onEmptyClick) return;
@@ -4843,7 +4852,16 @@ function ModalArt({ imageUrl, fallbackUrl = '', alt, fallbackIcon, onImageOpen, 
     setMenu({ x: event.clientX, y: event.clientY });
   }
 
-  if (!artEnabled && !isCustomArtUrl(imageUrl) && !(canUpload && onEmptyClick)) {
+  function showSlide(next) {
+    const count = slides.length;
+    if (count < 2) return;
+    const wrapped = (next + count) % count;
+    setIndex(wrapped);
+    setSrc(slides[wrapped]);
+    setFailed(false);
+  }
+
+  if (!artEnabled && !isCustomArtUrl(imageUrl) && !slides.some(isCustomArtUrl) && !(canUpload && onEmptyClick)) {
     return <div className="modal-no-art" aria-hidden="true" />;
   }
 
@@ -4864,9 +4882,26 @@ function ModalArt({ imageUrl, fallbackUrl = '', alt, fallbackIcon, onImageOpen, 
           }}
           onDoubleClick={(e) => {
             e.stopPropagation();
-            onImageOpen();
+            onImageOpen?.(src);
           }}
         />
+        {slides.length > 1 && (
+          <>
+            <button type="button" className="modal-art-nav prev" aria-label="Previous image" onClick={(e) => { e.stopPropagation(); showSlide(index - 1); }}>‹</button>
+            <button type="button" className="modal-art-nav next" aria-label="Next image" onClick={(e) => { e.stopPropagation(); showSlide(index + 1); }}>›</button>
+            <div className="modal-art-dots">
+              {slides.map((slide, slideIndex) => (
+                <button
+                  type="button"
+                  key={slide}
+                  className={slideIndex === index ? 'active' : ''}
+                  aria-label={`Image ${slideIndex + 1}`}
+                  onClick={(e) => { e.stopPropagation(); showSlide(slideIndex); }}
+                />
+              ))}
+            </div>
+          </>
+        )}
         {canReplace && onEmptyClick && (
           <button
             type="button"
@@ -5123,6 +5158,11 @@ function MonsterModal({ monster, onClose, onArtUploaded }) {
   const { artEnabled, artCanUpload, adminEnabled } = useArt();
   const showArt = artEnabled || isCustomArtUrl(monster.ImageUrl);
   const imageUrl = showArt ? getMonsterImageUrl(monster, 'full') : '';
+  const slotUrls = showArt
+    ? [monster.ImageUrlOpaque, monster.ImageUrlTransparent].filter(Boolean)
+    : [];
+  const portraitUrls = slotUrls.length ? slotUrls : (imageUrl ? [imageUrl] : []);
+  const [popoutUrl, setPopoutUrl] = useState('');
   const fallbackImageUrl = showArt && monster.ImageUrl && monster.ImageUrl !== imageUrl
     ? monster.ImageUrl
     : '';
@@ -5168,7 +5208,10 @@ function MonsterModal({ monster, onClose, onArtUploaded }) {
         ? `/api/user-monsters/${userMonsterId}/image/thumb`
         : `/api/monsters/${monster.MonsterId}/image/thumb`
     }, 'thumb'));
-    onArtUploaded?.(monster, nextUrl);
+    onArtUploaded?.(monster, nextUrl, {
+      ImageUrlOpaque: data.imageUrlOpaque ? cacheBustImageUrl(data.imageUrlOpaque) : null,
+      ImageUrlTransparent: data.imageUrlTransparent ? cacheBustImageUrl(data.imageUrlTransparent) : null
+    });
     setIsArtUploadOpen(false);
   }
 
@@ -5181,10 +5224,14 @@ function MonsterModal({ monster, onClose, onArtUploaded }) {
           <div className="modal-header">
             <ModalArt
               imageUrl={imageUrl}
+              imageUrls={portraitUrls}
               fallbackUrl={fallbackImageUrl}
               alt={monster.Name}
               fallbackIcon={<ImageIcon />}
-              onImageOpen={() => setIsImagePopoutOpen(true)}
+              onImageOpen={(url) => {
+                setPopoutUrl(url || imageUrl);
+                setIsImagePopoutOpen(true);
+              }}
               canUpload={artCanUpload}
               canReplace={adminEnabled || artCanUpload}
               onEmptyClick={() => setIsArtUploadOpen(true)}
@@ -5264,7 +5311,7 @@ function MonsterModal({ monster, onClose, onArtUploaded }) {
           rawMD={rawMD}
           isMDPopoutOpen={isMDPopoutOpen}
           onCloseMD={() => setIsMDPopoutOpen(false)}
-          imageUrl={imageUrl}
+          imageUrl={popoutUrl || portraitUrls[0] || imageUrl}
           imageAlt={monster.Name}
           isImagePopoutOpen={isImagePopoutOpen}
           onCloseImage={() => setIsImagePopoutOpen(false)}

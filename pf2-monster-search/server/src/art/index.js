@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parseArtPasswords, matchArtPassword, signArtToken, verifyArtToken } from './passwords.js';
 import { createRateLimiter } from './rateLimit.js';
-import { decodeUploadBody, sanitizeImage } from './imageCheck.js';
+import { decodeUploadBody, sanitizeImage, imageSlot } from './imageCheck.js';
 import { SCHEMA_SQL, TARGETS, readCurrentArt, writeArt, LIST_COLUMNS, artBasePath } from './store.js';
 
 const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? '') !== '' ? Number(v) : d);
@@ -88,7 +88,11 @@ export function createArtGuardrails(opts) {
     for (const row of rows || []) {
       const m = /\/api\/(monsters|user-monsters|user-equipment)\/(-?\d+)\/image/.exec(row?.ImageUrl || '');
       const type = m?.[1] === 'monsters' ? 'monster' : m?.[1];
-      if (m && isPending(type, m[2])) row.ImageUrl = null;
+      if (m && isPending(type, m[2])) {
+        row.ImageUrl = null;
+        row.ImageUrlOpaque = null;
+        row.ImageUrlTransparent = null;
+      }
     }
     return rows;
   }
@@ -151,7 +155,28 @@ export function createArtGuardrails(opts) {
           await tx.rollback(); tx = null;
           return res.status(404).json({ error: type === 'user-equipment' ? 'Item not found' : 'Creature not found' });
         }
-        const written = await writeArt(new sql.Request(tx), sql, type, id, { image: image.buffer, contentType: image.contentType, rowExists: prev.rowExists });
+        const slot = type === 'user-equipment' ? null : (image.transparent ? 'transparent' : 'opaque');
+        let prevSlotBytes = null;
+        let otherSlot = null;
+        let otherImage = null;
+        let otherContentType = null;
+        if (slot) {
+          prevSlotBytes = slot === 'transparent' ? prev.transparent : prev.opaque;
+          const otherEmpty = slot === 'transparent' ? !prev.opaque : !prev.transparent;
+          if (!prevSlotBytes && otherEmpty && prev.image) {
+            const legacySlot = await imageSlot(prev.image);
+            if (legacySlot === slot) prevSlotBytes = prev.image;
+            else {
+              otherSlot = legacySlot;
+              otherImage = prev.image;
+              otherContentType = prev.contentType;
+            }
+          }
+        }
+        const written = await writeArt(new sql.Request(tx), sql, type, id, {
+          image: image.buffer, contentType: image.contentType, rowExists: prev.rowExists,
+          slot, otherSlot, otherImage, otherContentType
+        });
         if (type !== 'monster' && written.rowsAffected?.[0] !== 1) {
           await tx.rollback(); tx = null;
           return res.status(404).json({ error: type === 'user-equipment' ? 'Item not found' : 'Creature not found' });
@@ -163,22 +188,28 @@ export function createArtGuardrails(opts) {
           .input('ct', sql.NVarChar(100), image.contentType).input('bytes', sql.Int, image.buffer.length)
           .input('w', sql.Int, image.width).input('h', sql.Int, image.height)
           .input('prevRow', sql.Bit, prev.rowExists && type === 'monster')
-          .input('prevImage', sql.VarBinary(sql.MAX), prev.image).input('prevThumb', sql.VarBinary(sql.MAX), prev.thumb)
-          .input('prevCt', sql.NVarChar(100), prev.contentType)
+          .input('prevImage', sql.VarBinary(sql.MAX), slot ? prevSlotBytes : prev.image).input('prevThumb', sql.VarBinary(sql.MAX), slot ? null : prev.thumb)
+          .input('prevCt', sql.NVarChar(100), slot ? (slot === 'transparent' ? prev.transparentType : prev.opaqueType) || prev.contentType : prev.contentType)
+          .input('slotName', sql.NVarChar(20), slot)
           .input('role', sql.NVarChar(10), admin ? 'admin' : 'art')
           .input('ver', sql.NVarChar(20), session?.version ?? null).input('label', sql.NVarChar(50), session?.label ?? null)
           .input('ip', sql.NVarChar(64), String(req.ip || '').slice(0, 64))
           .input('ua', sql.NVarChar(300), String(req.get('user-agent') || '').slice(0, 300))
           .input('status', sql.NVarChar(20), status)
           .query(`INSERT INTO pf2.ArtUpload (TargetType, TargetId, NewSha256, NewContentType, NewBytes, NewWidth, NewHeight,
-                    PrevRowExisted, PrevImage, PrevThumbnail, PrevContentType, Role, PasswordVersion, PartnerLabel, Ip, UserAgent, Status, ReviewedAt)
-                  VALUES (@type, @id, @sha, @ct, @bytes, @w, @h, @prevRow, @prevImage, @prevThumb, @prevCt, @role, @ver, @label, @ip, @ua, @status,
+                    PrevRowExisted, PrevImage, PrevThumbnail, PrevContentType, ImageSlot, Role, PasswordVersion, PartnerLabel, Ip, UserAgent, Status, ReviewedAt)
+                  VALUES (@type, @id, @sha, @ct, @bytes, @w, @h, @prevRow, @prevImage, @prevThumb, @prevCt, @slotName, @role, @ver, @label, @ip, @ua, @status,
                     CASE WHEN @status = N'approved' THEN SYSUTCDATETIME() END);`);
         await tx.commit(); tx = null;
 
         if (status === 'pending') pending.set(key(type, id), Date.now()); else pending.delete(key(type, id));
         onImageChanged(type, id);
-        res.json({ ok: true, status, imageUrl: `${artBasePath(type, id)}/image/thumb`,
+        const base = artBasePath(type, id);
+        const opaqueFilled = slot === 'opaque' || otherSlot === 'opaque' || prev.opaque;
+        const transparentFilled = slot === 'transparent' || otherSlot === 'transparent' || prev.transparent;
+        res.json({ ok: true, status, imageUrl: `${base}/image/thumb`, slot,
+          imageUrlOpaque: opaqueFilled ? `${base}/image?slot=opaque` : null,
+          imageUrlTransparent: transparentFilled ? `${base}/image?slot=transparent` : null,
           targetId: id, sha256, byteLength: image.buffer.length, contentType: image.contentType,
           width: image.width, height: image.height });
       } catch (err) {
@@ -204,12 +235,14 @@ export function createArtGuardrails(opts) {
         return { id: row.ArtUploadId, skipped: 'newer art exists for this creature' };
       }
       const full = await new sql.Request(tx).input('uid', sql.Int, row.ArtUploadId)
-        .query('SELECT PrevImage, PrevThumbnail, PrevContentType, PrevRowExisted FROM pf2.ArtUpload WHERE ArtUploadId = @uid;');
+        .query('SELECT PrevImage, PrevThumbnail, PrevContentType, PrevRowExisted, ImageSlot FROM pf2.ArtUpload WHERE ArtUploadId = @uid;');
       const f = full.recordset[0];
       const cur = await readCurrentArt(new sql.Request(tx), row.TargetType, row.TargetId);
       await writeArt(new sql.Request(tx), sql, row.TargetType, row.TargetId, {
         image: f.PrevImage, thumb: f.PrevThumbnail, contentType: f.PrevContentType,
-        rowExists: cur.rowExists, deleteRow: row.TargetType === 'monster' && !f.PrevImage && !f.PrevRowExisted && cur.rowExists
+        rowExists: cur.rowExists,
+        slot: f.ImageSlot || null,
+        deleteRow: row.TargetType === 'monster' && !f.PrevImage && !f.PrevRowExisted && cur.rowExists && !f.ImageSlot
       });
       await new sql.Request(tx).input('uid', sql.Int, row.ArtUploadId).input('st', sql.NVarChar(20), newStatus)
         .input('note', sql.NVarChar(200), note ? String(note).slice(0, 200) : null)
@@ -336,7 +369,7 @@ export function createArtGuardrails(opts) {
       try {
         const prev = await readCurrentArt(new sql.Request(tx), type, id);
         if (!prev.image) { await tx.rollback(); return res.status(404).json({ error: 'No art to remove' }); }
-        await writeArt(new sql.Request(tx), sql, type, id, { image: null, thumb: null, contentType: null, rowExists: prev.rowExists });
+        await writeArt(new sql.Request(tx), sql, type, id, { image: null, thumb: null, contentType: null, rowExists: prev.rowExists, clearSlots: type !== 'user-equipment' });
         await new sql.Request(tx).input('type', sql.NVarChar(20), type).input('id', sql.Int, id)
           .input('prevRow', sql.Bit, prev.rowExists && type === 'monster')
           .input('prevImage', sql.VarBinary(sql.MAX), prev.image).input('prevThumb', sql.VarBinary(sql.MAX), prev.thumb)

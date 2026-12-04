@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createArtGuardrails } from '../src/art/index.js';
 import { parseArtPasswords, matchArtPassword, signArtToken, verifyArtToken } from '../src/art/passwords.js';
 import { createRateLimiter } from '../src/art/rateLimit.js';
-import { sniffImageType, sanitizeImage, decodeUploadBody } from '../src/art/imageCheck.js';
+import { sniffImageType, sanitizeImage, decodeUploadBody, imageHasTransparency, imageSlot } from '../src/art/imageCheck.js';
 
 const LIMITS = { maxBytes: 5 * 1024 * 1024, maxDimension: 4096 };
 
@@ -45,6 +45,23 @@ test('rate limiter', () => {
 });
 
 const png = () => sharp({ create: { width: 20, height: 10, channels: 3, background: '#f00' } }).png().toBuffer();
+
+test('transparent pixels select the transparent slot and survive a tight size limit', async () => {
+  const cutout = await sharp({
+    create: { width: 32, height: 32, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+  }).png().toBuffer();
+  assert.equal(await imageHasTransparency(cutout), true);
+  assert.equal(await imageSlot(cutout), 'transparent');
+  const solid = await sharp({ create: { width: 32, height: 32, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).png().toBuffer();
+  assert.equal(await imageHasTransparency(solid), false);
+  const noisy = await sharp({
+    create: { width: 400, height: 400, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+  }).png().toBuffer();
+  const fitted = await sanitizeImage(noisy, { maxBytes: 8 * 1024, maxDimension: 4096, intakeBytes: 8 * 1024 * 1024 });
+  assert.equal(fitted.transparent, true);
+  assert.notEqual(fitted.contentType, 'image/jpeg');
+  assert.equal(await imageHasTransparency(fitted.buffer), true);
+});
 
 test('accepts PNG/JPEG/WebP by magic bytes and re-encodes without EXIF', async () => {
   const jpg = await sharp(await png()).jpeg().withMetadata({ exif: { IFD0: { Copyright: 'secret' } } }).toBuffer();
@@ -111,7 +128,10 @@ function customArtFixture({ deleted = false, zeroUpdate = false, auditFailure = 
       }
       if (statement.startsWith('UPDATE pf2.UserMonster')) {
         assert.ok(this.tx?.active);
-        assert.equal(statement, 'UPDATE pf2.UserMonster SET Image = @image, ImageContentType = @ct, UpdatedAt = SYSUTCDATETIME() WHERE UserMonsterId = @id;');
+        assert.match(statement, /^UPDATE pf2\.UserMonster SET /);
+        assert.match(statement, /OpaqueImage/);
+        assert.match(statement, /TransparentImage/);
+        assert.match(statement, /WHERE UserMonsterId = @id;/);
         events.push('image-update');
         if (zeroUpdate) return { rowsAffected: [0] };
         this.tx.next = { ...row, Image: this.params.image, ImageContentType: this.params.ct };

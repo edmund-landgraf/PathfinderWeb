@@ -189,7 +189,14 @@ async function resolveRelatedImageMonsterIds(pool, missingRows) {
 
 const IMAGE_COLUMNS = {
   MonsterImage: 'MonsterImage',
-  MonsterThumbnail: 'MonsterThumbnail'
+  MonsterThumbnail: 'MonsterThumbnail',
+  OpaqueImage: 'OpaqueImage',
+  TransparentImage: 'TransparentImage'
+};
+
+const SLOT_COLUMN = {
+  opaque: 'OpaqueImage',
+  transparent: 'TransparentImage'
 };
 
 async function fetchMonsterImageById(pool, monsterId, column = IMAGE_COLUMNS.MonsterImage) {
@@ -247,8 +254,9 @@ export async function upsertMonsterImage(pool, monsterId, buffer) {
     `);
 }
 
-export async function fetchMonsterImageFromDb(pool, monsterId) {
-  const image = await fetchMonsterImageById(pool, monsterId, IMAGE_COLUMNS.MonsterImage);
+export async function fetchMonsterImageFromDb(pool, monsterId, slot) {
+  const column = SLOT_COLUMN[slot] || IMAGE_COLUMNS.MonsterImage;
+  const image = await fetchMonsterImageById(pool, monsterId, column);
   if (image) {
     return image;
   }
@@ -259,7 +267,7 @@ export async function fetchMonsterImageFromDb(pool, monsterId) {
       return null;
     }
 
-    return fetchMonsterImageById(pool, relatedId, IMAGE_COLUMNS.MonsterImage);
+    return fetchMonsterImageById(pool, relatedId, column);
   } catch (err) {
     console.warn('Related monster image fetch failed:', err.message);
     return null;
@@ -380,7 +388,10 @@ export async function attachMonsterImageUrls(pool, rows) {
       .filter((id) => Number.isInteger(id) && id > 0)
   )];
 
-  if (!ids.length) return rows;
+  if (!ids.length) {
+    await attachUserMonsterSlotUrls(pool, rows);
+    return rows;
+  }
 
   const hasImage = await queryMonsterIdsWithImages(pool, ids);
   const missingRows = rows.filter((row) => {
@@ -406,5 +417,72 @@ export async function attachMonsterImageUrls(pool, rows) {
     }
   }
 
+  const sourceIds = new Set(ids);
+  for (const relatedId of relatedImageIds.values()) sourceIds.add(relatedId);
+  let slotFlags = new Map();
+  try {
+    slotFlags = await queryMonsterImageSlots(pool, [...sourceIds]);
+  } catch (err) {
+    console.warn('Monster image slot lookup failed:', err.message);
+  }
+  for (const row of rows) {
+    if (row.ContentType === 'user generated') continue;
+    const monsterId = Number(row.MonsterId);
+    if (!Number.isInteger(monsterId) || monsterId <= 0) continue;
+    const sourceId = hasImage.has(monsterId) ? monsterId : relatedImageIds.get(monsterId);
+    const flags = sourceId ? slotFlags.get(sourceId) : null;
+    row.ImageUrlOpaque = flags?.opaque ? `/api/monsters/${monsterId}/image?slot=opaque` : null;
+    row.ImageUrlTransparent = flags?.transparent ? `/api/monsters/${monsterId}/image?slot=transparent` : null;
+  }
+
+  await attachUserMonsterSlotUrls(pool, rows);
+
   return rows;
+}
+
+async function querySlotFlags(pool, ids, table, idColumn) {
+  if (!ids.length) return new Map();
+  const request = pool.request();
+  const placeholders = ids.map((id, index) => {
+    const name = `sid${index}`;
+    request.input(name, sql.Int, id);
+    return `@${name}`;
+  });
+  const result = await request.query(`
+    SELECT ${idColumn} AS Id,
+      CASE WHEN DATALENGTH(OpaqueImage) > 0 THEN 1 ELSE 0 END AS HasOpaque,
+      CASE WHEN DATALENGTH(TransparentImage) > 0 THEN 1 ELSE 0 END AS HasTransparent
+    FROM ${table}
+    WHERE ${idColumn} IN (${placeholders.join(', ')})
+  `);
+  const flags = new Map();
+  for (const row of result.recordset || []) {
+    flags.set(Number(row.Id), { opaque: Boolean(row.HasOpaque), transparent: Boolean(row.HasTransparent) });
+  }
+  return flags;
+}
+
+function queryMonsterImageSlots(pool, ids) {
+  return querySlotFlags(pool, ids, 'pf2.MonsterImage', 'MonsterID');
+}
+
+function queryUserMonsterImageSlots(pool, ids) {
+  return querySlotFlags(pool, ids, 'pf2.UserMonster', 'UserMonsterId');
+}
+
+async function attachUserMonsterSlotUrls(pool, rows) {
+  const userIds = [...new Set(rows.map((row) => Number(row.UserMonsterId)).filter((id) => Number.isInteger(id) && id > 0))];
+  if (!userIds.length) return;
+  try {
+    const userSlots = await queryUserMonsterImageSlots(pool, userIds);
+    for (const row of rows) {
+      const id = Number(row.UserMonsterId);
+      const flags = userSlots.get(id);
+      if (!flags) continue;
+      row.ImageUrlOpaque = flags.opaque ? `/api/user-monsters/${id}/image?slot=opaque` : null;
+      row.ImageUrlTransparent = flags.transparent ? `/api/user-monsters/${id}/image?slot=transparent` : null;
+    }
+  } catch (err) {
+    console.warn('User monster image slot lookup failed:', err.message);
+  }
 }

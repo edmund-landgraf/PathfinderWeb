@@ -769,6 +769,48 @@ tr { cursor: pointer; }
   width: 190px;
 }
 
+.modal-art-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(16, 12, 10, 0.78);
+  color: #f5d2aa;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.modal-art-nav.prev { left: 6px; }
+.modal-art-nav.next { right: 6px; }
+
+.modal-art-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 42px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.modal-art-dots button {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(245, 210, 170, 0.45);
+  cursor: pointer;
+}
+
+.modal-art-dots button.active {
+  background: #f5d2aa;
+}
+
 .modal-replace-art {
   position: absolute;
   left: 8px;
