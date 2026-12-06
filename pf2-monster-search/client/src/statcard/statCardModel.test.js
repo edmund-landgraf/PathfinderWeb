@@ -53,7 +53,8 @@ test('level on the heading, on the next line, or missing still keeps attacks', (
 test('plain trait line and a following save bonus stay with the block', () => {
   const model = rawMdStatCardModel('# Ashvine Guardian\nCreature 2\n\nMedium Construct Plant\n\nSource: custom\n\n---\n**Will** +6\n\n+1 status to all saves vs. magic\n\n**HP** 30', 'Ashvine Guardian');
   assert.deepEqual(model.traits, ['Medium', 'Construct', 'Plant']);
-  assert.match(model.rows.find((row) => row.label === 'Will').value, /status to all saves/);
+  assert.equal(model.rows.find((row) => row.label === 'Will').value, '+6');
+  assert.equal(model.rows.find((row) => row.label === 'All Saves').value, '+1 status to all saves vs. magic');
 });
 
 test('markdown-only stats and a later ability paragraph are kept', () => {

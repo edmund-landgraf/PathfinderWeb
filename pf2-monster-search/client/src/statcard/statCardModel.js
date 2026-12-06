@@ -6,7 +6,7 @@ const SAVE_LABELS = new Set(["Fort", "Ref", "Will"]);
 const FIELD_LABELS = new Set([
   "Perception", "Languages", "Skills", "Str", "Dex", "Con", "Int", "Wis", "Cha",
   "AC", "Fort", "Ref", "Will", "HP", "Immunities", "Weaknesses", "Resistances",
-  "Speed", "Melee", "Ranged", "Items", "Spells", "Rituals",
+  "Speed", "Melee", "Ranged", "Items", "Spells", "Rituals", "Hardness", "Thresholds", "All Saves",
 ]);
 
 function isFieldLabel(label) {
@@ -48,7 +48,7 @@ function cleanInline(value) {
 }
 
 function titleCase(value) {
-  return String(value ?? "").split(/\s+/).filter(Boolean).map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLocaleLowerCase()).join(" ");
+  return String(value ?? "").split(/\s+/).filter(Boolean).map((word) => /^(?:LG|NG|CG|LN|N|CN|LE|NE|CE)$/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1).toLocaleLowerCase()).join(" ");
 }
 
 function signed(value) {
@@ -226,6 +226,7 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
   function flush() {
     if (!pending) return;
     let value = tidyStatValue(pending.value);
+    if (ABILITY_LABELS.has(pending.label) || SAVE_LABELS.has(pending.label)) value = value.replace(/(^|[\s,])(?:–|−)(?=\d)/g, "$1-");
     // AoN uses this spelling for activities with variable costs.
     value = value.replace(/^(?:Single|One) Action to Three Actions?\b/i, "One to Three Actions");
     if (pending.kind === "passive" && actionKind(normalizePf2eActionTokens(value)) === "action") pending.kind = "action";
@@ -236,17 +237,33 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
     }
     // Demiplane-style inline rows can have only the first label bold.
     const marker = ABILITY_LABELS.has(pending.label)
-      ? /,\s*(Str|Dex|Con|Int|Wis|Cha)\s+(?=[+−-]?\d)/g
-      : /^(?:AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances)$/.test(pending.label)
-        ? /[;,]\s*(AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances)\s+/g : null;
-    let label = pending.label, cursor = 0;
+      ? /,\s*(Str|Dex|Con|Int|Wis|Cha)\s+(?=[+−–-]?\d)/g
+      : /^(?:AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances|Hardness|Thresholds)$/.test(pending.label)
+        ? /[;,]\s*(AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances|Hardness|Thresholds)\s+/g : null;
+    let label = pending.label, cursor = 0, depth = 0, scanned = 0;
+    function pushPart(label, text) {
+      let part = tidyStatValue(text);
+      if (ABILITY_LABELS.has(label) || SAVE_LABELS.has(label)) part = part.replace(/^[–−](?=\d)/, "-");
+      if (SAVE_LABELS.has(label)) {
+        const global = part.match(/^(.*?)[;\s]+([+−-]\d+\s+(?:(?:status|circumstance|item)\s+)?(?:bonus\s+)?(?:to|on)\s+all saves\b.*)$/i);
+        if (global) {
+          rows.push({label, value:tidyStatValue(global[1]), kind:pending.kind});
+          rows.push({label:"All Saves", value:global[2], kind:"field"});
+          return;
+        }
+      }
+      if (part || pending.kind !== "field") rows.push({label, value:part, kind:pending.kind});
+    }
     if (marker) for (const match of value.matchAll(marker)) {
-      const part = tidyStatValue(value.slice(cursor, match.index));
-      if (part) rows.push({label, value:part, kind:pending.kind});
+      for (; scanned < match.index; scanned++) {
+        if (value[scanned] === "(") depth++;
+        else if (value[scanned] === ")") depth = Math.max(0, depth-1);
+      }
+      if (depth) continue;
+      pushPart(label, value.slice(cursor, match.index));
       label = match[1]; cursor = match.index + match[0].length;
     }
-    const last = tidyStatValue(value.slice(cursor));
-    if (last || pending.kind !== "field") rows.push({label, value:last, kind:pending.kind});
+    pushPart(label, value.slice(cursor));
     pending = null;
   }
 
@@ -297,6 +314,13 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
       traits.push(titleCase(cleanInline(bullet[1])));
       continue;
     }
+    if (pending && /^One to Three Actions\b|^Single Action to Three Actions\b/i.test(pending.value)) {
+      const tier = line.trim().match(/^(?:[-*]\s+)?(?:\*\*)?(Single Action|One Action|Two Actions|Three Actions)(?:\*\*)?\s+(.+)$/i);
+      if (tier) {
+        pending.value += " **" + tier[1] + "** " + cleanInline(tier[2]);
+        continue;
+      }
+    }
     const segments = boldSegments(line);
     if (segments) {
       for (const segment of segments) {
@@ -346,6 +370,10 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
         continue;
       }
       if (LEVEL_ON_OWN_LINE.test(text)) continue;
+      if (/^(?:Variant\s+\S|Elite\s+\S)/i.test(text)) {
+        rows.push({label:"Variant",value:text,kind:"reference"});
+        continue;
+      }
       const words = traitWords(text);
       if (words) {
         traits.push(...words);
