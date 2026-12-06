@@ -47,17 +47,17 @@ const NAMED_ENTITIES = {
   gt: ">",
   quot: '"',
   apos: "'",
-  nbsp: " ",
+  nbsp: " ", ndash: "–", mdash: "—", minus: "−", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", hellip: "…", times: "×",
 };
 
-function decodeHtmlEntities(value) {
+export function decodeHtmlEntities(value) {
   let text = String(value ?? "");
   for (let pass = 0; pass < 3; pass += 1) {
     const next = text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
       const key = String(entity);
       if (key[0] === "#") {
         const code = key[1] === "x" || key[1] === "X" ? Number.parseInt(key.slice(2), 16) : Number(key.slice(1));
-        return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+        return Number.isInteger(code) && code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : match;
       }
       return NAMED_ENTITIES[key.toLocaleLowerCase()] ?? match;
     });
@@ -100,10 +100,20 @@ export function normalizePf2eActionTokens(value) {
     .replace(/\bfree-action\b/gi, " Free Action ");
 }
 
-export function tokenizeStatValue(value) {
-  const text = normalizePf2eActionTokens(value).replace(/\s+/g, " ").trim();
+export function tokenizeStatValue(value, { context = "legacy" } = {}) {
+  const raw = decodeHtmlEntities(value);
+  const text = (context === "legacy" || context === "heading" ? normalizePf2eActionTokens(raw) :
+    raw.replace(/\[(one-action|two-actions?|three-actions?|free-action|reaction|one-to-three-actions?)\]/gi, (_, marker) => ({
+      "one-action": "◆", "two-action": "◆◆", "two-actions": "◆◆", "three-action": "◆◆◆", "three-actions": "◆◆◆",
+      "free-action": "◇", reaction: "↺", "one-to-three-action": "[1–3 actions]", "one-to-three-actions": "[1–3 actions]"
+    })[marker.toLowerCase()])).replace(/\s+/g, " ").trim();
   if (!text) return [];
-  const matches = actionMatches(text);
+  // For creature cards, textual action costs are only metadata at the
+  // beginning of an action/strike row; ordinary prose must stay literal.
+  const matches = context === "legacy" ? actionMatches(text) : [
+    ...text.matchAll(GLYPH_PHRASE),
+    ...(context === "heading" ? [...text.matchAll(ACTION_PHRASE), ...text.matchAll(REACTION_PHRASE), ...text.matchAll(BARE_ACTION_PHRASE)].filter((match) => match.index === 0) : []),
+  ].sort((a, b) => a.index - b.index);
   const tokens = [];
   let cursor = 0;
   for (const match of matches) {
