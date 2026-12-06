@@ -78,7 +78,7 @@ const TIER=/^(?:Single Action|One Action|Two Actions?|Three Actions?|Free Action
 const SPELL_ALIASES={tradition:'Traditions',bloodline:'Bloodlines',deity:'Deities',domain:'Domains',target:'Targets','spell list':'Spell Lists'};
 const SPELL_EFFECT=/^(?:Willing Living Creature|Undead Creature|Dragon Breath|Tradition Resistance)$/i;
 const ACTION=/^(?:Activate\b|Activation\b)/i;
-export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
+export function parseCardMarkup(raw,headerLabels,{spell=false,feat=false}={}) {
   const fields={},bodyRows=[],traits=[];
   const header=new Set(headerLabels.map(x=>x.toLowerCase()));
   let pending=null,headerOpen=true,cast='',source='',level='';
@@ -135,7 +135,12 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
       const title=line.replace(/^#+\s*/,'');
       // AoN often emits a bare # followed by a linked title and standalone action/rank.
       if(headerOpen){
-        if(!title){while(i+1<lines.length&&!lines[i+1].trim())i++;if(i+1<lines.length)i++;}
+        let titleLine=title;
+        if(!title){while(i+1<lines.length&&!lines[i+1].trim())i++;if(i+1<lines.length)titleLine=lines[++i].trim();}
+        if(feat||spell){
+          const action=titleLine.match(/(?:\]\([^)]*\)|\s)(Single Action to Three Actions|One to Three Actions|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|\[(?:one-action|two-actions?|three-actions?|reaction|free-action)\])\s*$/i);
+          if(action)cast=action[1];
+        }
         continue;
       }
       if(title)bodyRows.push({label:title,value:'',kind:'item-section'});
@@ -144,7 +149,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
     if(/^(?:---|\*\*\*|___)$/.test(line)){flush();headerOpen=false;continue;}
     if(headerOpen && /^-\s+\S/.test(line)){flush();traits.push(cleanStatText(line.replace(/^-\s+/,'')));continue;}
     if(headerOpen && /^(?:Item|Spell|Focus|Cantrip|Feat)\s*\d*\+?$/i.test(line)){flush();level=line;continue;}
-    if(headerOpen && spell && /^(?:Single Action to Three Actions|One to Three Actions|Single Action|One Action|Two Actions?|Three Actions?|Reaction|Free Action|\[(?:one-action|two-actions?|three-actions?|reaction|free-action|one-to-three-actions?)\]|◆{1,3}|◇|↺)$/i.test(line)){flush();cast=line;continue;}
+    if(headerOpen && (spell||feat) && /^(?:Single Action to Three Actions|One to Three Actions|Single Action|One Action|Two Actions?|Three Actions?|Reaction|Free Action|\[(?:one-action|two-actions?|three-actions?|reaction|free-action|one-to-three-actions?)\]|◆{1,3}|◇|↺)$/i.test(line)){flush();cast=line;continue;}
     const tier=spell&&!headerOpen&&line.match(/^(?:[-*]\s*)?(Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\()\s*(.+)$/i);
     if(tier){flush();pending={label:tier[1],parts:[tier[2]],kind:'item-action-tier'};continue;}
     const bold=line.match(/^(?:[-*]\s*)?\*\*([^*]+)\*\*\s*[:;]?\s*(.*)$/);
@@ -154,17 +159,18 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
       else if(/^Target$/i.test(label))label='Targets';
       const key=label.toLowerCase();
       const rankLine=!spell&&/^(?:cantrips?|\d+(?:st|nd|rd|th))$/i.test(key);
-      const isHeader=!rankLine&&(!spell||headerOpen)&&(header.has(key)||/^(?:traits|source|item|spell|focus|cantrip)$/.test(key));
+      const isHeader=!rankLine&&(!(spell||feat)||headerOpen)&&(header.has(key)||/^(?:traits|source|item|spell|focus|cantrip)$/.test(key));
       const detail=DETAILS.test(label),activation=ACTION.test(label),height=/^heightened\b/i.test(label);
       const spellDetail=spell&&!headerOpen&&(SPELL_EFFECT.test(label)||/^\s*[-*]\s+\*\*/.test(line)||header.has(key));
-      if(isHeader||detail||activation||height||rankLine||spellDetail){
+      const featDetail=feat&&!headerOpen&&(/^\[[^\]]+\]$/.test(label)||/^\s*[-*]\s+\*\*/.test(line)||header.has(key));
+      if(isHeader||detail||activation||height||rankLine||spellDetail||featDetail){
         flush();
-        const kind=activation?'item-activation':height?'item-heightened':rankLine||spellDetail?'item-detail':detail&&!isHeader?'item-detail':'field';
+        const kind=activation?'item-activation':height?'item-heightened':rankLine||spellDetail||featDetail?'item-detail':detail&&!isHeader?'item-detail':'field';
         pending={label,parts:[bold[2]],kind};continue;
       }
     }
     if(/^[-*]$/.test(line))continue;
-    if(spell&&!headerOpen&&/^[-*]\s+/.test(line)){
+    if((spell||feat)&&!headerOpen&&/^[-*]\s+/.test(line)){
       flush();pending={label:'',parts:[line.replace(/^[-*]\s+/,'')],kind:'item-list'};continue;
     }
     if(!pending)pending={label:'',parts:[],kind:'item-prose'};

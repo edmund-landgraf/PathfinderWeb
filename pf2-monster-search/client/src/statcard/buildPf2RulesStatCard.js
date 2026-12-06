@@ -35,70 +35,27 @@ function addRow(rows, label, value, kind = 'field') {
   if (cleaned && cleaned !== '-') rows.push({ label, value: cleaned, kind });
 }
 
-// Same bold-label split as item cards. Header labels stay out of the body.
-function parseRulesMarkup(raw, headerLabels) {
-  const fields = {};
-  const bodyRows = [];
-  let pending = null;
-  const header = new Set(headerLabels.map((label) => label.toLowerCase()));
-  function flush() {
-    if (!pending) return;
-    const value = cleanStatText(pending.parts.join(' ').replace(/;\s*$/, ''));
-    if (value) {
-      if (pending.kind === 'field') fields[pending.label.toLowerCase()] = value;
-      else bodyRows.push({ label: pending.label, value, kind: pending.kind });
-    }
-    pending = null;
-  }
-  const lines = String(raw ?? '').replace(/\r/g, '').split('\n');
-  for (const line of lines) {
-    if (/^\s*---\s*$/.test(line) || /^\s*#\s+/.test(line)) { flush(); continue; }
-    if (!line.trim()) { flush(); continue; }
-    const bold = line.match(/^\s*\*\*([^*]+)\*\*\s*(.*)$/);
-    if (bold) {
-      const label = bold[1].trim();
-      const key = label.toLowerCase();
-      const headerKey = [...header].find((name) => key === name || key.startsWith(`${name} `) || key.startsWith(`${name}(`));
-      const activation = /^activate(?:\s*[-—–:].*)?$/i.test(label);
-      const detail = /^(frequency|trigger|requirements|effect|special|critical success|success|failure|critical failure)$/i.test(key);
-      if (headerKey || activation || detail) {
-        flush();
-        pending = {
-          label: headerKey ? titleCase(label) : label,
-          parts: [bold[2]],
-          kind: activation ? 'item-activation' : detail ? 'item-detail' : 'field'
-        };
-        continue;
-      }
-    }
-    if (!pending) pending = { label: '', parts: [], kind: 'item-prose' };
-    pending.parts.push(line.trim());
-  }
-  flush();
-  return { fields, bodyRows };
-}
-
-const FEAT_HEADER = ['Prerequisites', 'Frequency', 'Trigger', 'Requirements', 'Action'];
-const SPELL_HEADER = ['Traditions', 'Cast', 'Range', 'Area', 'Targets', 'Defense', 'Duration', 'Saving Throw', 'Heightened'];
-
 export function featModel(feat) {
-  const markup = parseRulesMarkup(feat?.RawMD ?? feat?.rawMD ?? feat?.Summary, FEAT_HEADER);
-  const level = feat?.Level ?? feat?.level;
-  const traits = traitList([
-    field(feat, 'Rarity'),
-    field(feat, 'FeatType'),
-    markup.fields.traits || field(feat, 'Traits')
-  ].filter(Boolean).join(', '));
-  const rows = [];
-  addRow(rows, 'Prerequisites', markup.fields.prerequisites || field(feat, 'Prerequisites'));
-  addRow(rows, 'Action', markup.fields.action || field(feat, 'Action'));
-  rows.push(...markup.bodyRows.filter((row) => row.kind !== 'field'));
-  return {
-    name: field(feat, 'Name') || 'Feat',
-    creature: level != null && String(level).trim() !== '' ? `Feat ${level}` : 'Feat',
-    traits,
-    rows
-  };
+  const markup=parseCardMarkup(feat?.RawMD??feat?.rawMD??feat?.Summary,
+    ['Prerequisites','Frequency','Trigger','Requirements','Action','Archetypes','Archetype','Access','Cost'],{feat:true});
+  const level=feat?.Level??feat?.level??markup.level.match(/\d+/)?.[0];
+  const sourceTraits=markup.traits.length?markup.traits:[field(feat,'FeatType'),structuredField(feat,'Traits')].filter(t=>!/^feat$/i.test(t));
+  const traits=traitList([field(feat,'Rarity'),...sourceTraits].filter(Boolean).join(', '));
+  const f=markup.fields,rows=[];
+  addRow(rows,'Action',f.action||markup.cast||structuredField(feat,'Action','Actions'));
+  for(const [label,keys] of Object.entries({Prerequisites:['Prerequisites'],Frequency:['Frequency','FrequencyText'],Trigger:['Trigger','TriggerText'],Requirements:['Requirements','RequirementsText'],Cost:['Cost'],Access:['Access'],Archetypes:['Archetypes','Archetype']})){
+    addRow(rows,label,f[label.toLowerCase()]||(label==='Archetypes'?f.archetype:'')||structuredField(feat,...keys));
+  }
+  // Keep the feat effect and outcome rows in order. Supplemental related-feat
+  // references are not part of the combat effect, and are labelled separately.
+  let related=false;
+  for(const row of markup.bodyRows){
+    if(row.kind==='item-section'&&/leads to\b/i.test(row.label)){
+      related=true;rows.push({label:'Related Feats',value:'',kind:'item-section'});continue;
+    }
+    rows.push(related&&row.kind==='item-prose'?{...row,kind:'item-reference'}:row);
+  }
+  return {name:field(feat,'Name')||'Feat',creature:level!=null&&String(level).trim()!==''?'Feat '+level:'Feat',traits,rows,source:markup.source||sourceText(feat)};
 }
 
 export function spellModel(spell) {
@@ -138,7 +95,9 @@ export function buildPf2FeatStatCardSvg(feat, artFile) {
     name: model.name,
     rows: statCardRowsFromModel(model),
     artFile,
-    width: 700
+    width: 700,
+    rulesCard: true,
+    source: model.source
   });
 }
 
@@ -164,8 +123,10 @@ function traitClass(name) {
   return 'aon-trait';
 }
 
-function spellRowsHtml(model) {
-  return model.rows.map(row=>{
+function spellRowsHtml(model,kind='spell') {
+  const rows=model.rows.filter(row=>kind!=='feat'||!/^Action$/i.test(row.label));
+  const ordered=kind==='feat'?[...rows.filter(row=>!/^Special$/i.test(row.label)),...rows.filter(row=>/^Special$/i.test(row.label))]:rows;
+  return ordered.map(row=>{
     const label=row.label||'';
     const value=actionGlyphs(row.value,/^cast$/i.test(label));
     if(/^heightened\b/i.test(label))return '<div class="aon-spell-heightened"><div class="aon-spell-heightened-label">'+escapeHtml(label)+'</div><p>'+escapeHtml(value)+'</p></div>';
@@ -173,7 +134,8 @@ function spellRowsHtml(model) {
     if(row.kind==='item-action-tier')return '<p class="aon-stat-line"><strong>'+escapeHtml(actionGlyphs(label,true))+'</strong> '+escapeHtml(value)+'</p>';
     if(row.kind==='item-section')return '<p class="aon-stat-line"><strong>'+escapeHtml(label)+'</strong></p>';
     if(row.kind==='item-table-header')return '<p class="aon-stat-line"><strong>'+escapeHtml(label+' | '+value)+'</strong></p>';
-    if(!label)return '<p class="aon-spell-text">'+escapeHtml(value)+'</p>';
+    if(kind==='feat'&&/^Special$/i.test(label))return '<p class="aon-feat-special"><strong>Special</strong> '+escapeHtml(value)+'</p>';
+    if(!label)return '<p class="aon-'+kind+'-text">'+escapeHtml(value)+'</p>';
     let body=escapeHtml(value);
     if(/^traditions$/i.test(label))body='<span class="aon-spell-traditions">'+escapeHtml(titleCase(value))+'</span>';
     if(/^cast$/i.test(label)){
@@ -248,7 +210,7 @@ function aonBlockHtml(kind, model, image) {
   <div class="aon-${block}-block-body">
     ${art}
     ${traits ? `<div class="aon-traits">${traits}</div>` : ''}
-    ${kind==='spell'?spellRowsHtml(model):[...lines,...prose.slice(0,1),degrees.length?`<div class="aon-degrees">${degrees.join('')}</div>`:'',...prose.slice(1),...special,...heightened].join('\n')}
+    ${spellRowsHtml(model,kind)}
     ${model.source?`<p class="aon-stat-line"><strong>Source</strong> ${escapeHtml(model.source)}</p>`:''}
   </div>
 </article>`;
