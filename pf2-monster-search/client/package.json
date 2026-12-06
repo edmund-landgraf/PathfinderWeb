@@ -7,7 +7,8 @@
     "dev": "vite --host 0.0.0.0",
     "build": "node ../scripts/generate-updates.mjs && node ../scripts/copy-schemas.mjs && node ../scripts/copy-images.mjs && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test:markdown": "node scripts/test_markdown_extract_unit.mjs && node scripts/test_markdown_extract.mjs"
+    "test:markdown": "node scripts/test_markdown_extract_unit.mjs && node scripts/test_markdown_extract.mjs",
+    "test:statcard": "node --test src/statcard/*.test.js"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",

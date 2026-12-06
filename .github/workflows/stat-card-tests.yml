@@ -1,0 +1,26 @@
+name: Stat-card tests
+on:
+  push:
+    paths:
+      - 'pf2-monster-search/client/src/statcard/**'
+      - 'pf2-monster-search/client/package.json'
+      - '.github/workflows/stat-card-tests.yml'
+  pull_request:
+    paths:
+      - 'pf2-monster-search/client/src/statcard/**'
+      - 'pf2-monster-search/client/package.json'
+      - '.github/workflows/stat-card-tests.yml'
+permissions:
+  contents: read
+jobs:
+  stat-card-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pf2-monster-search/client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run test:statcard

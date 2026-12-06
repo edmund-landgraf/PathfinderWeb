@@ -68,7 +68,7 @@ function chipText(value) {
     });
 }
 
-function styledUnits(fragments) {
+function styledUnits(fragments, creatureCard = false) {
   const units = [];
   for (const fragment of fragments) {
     if (fragment.break) {
@@ -79,7 +79,7 @@ function styledUnits(fragments) {
     if (/^\s/.test(raw) && units.length && !/^\s+$/.test(units.at(-1)?.text ?? "")) {
       units.push({ text: " ", bold: fragment.bold });
     }
-    for (const token of tokenizeStatValue(raw)) {
+    for (const token of tokenizeStatValue(raw, { context: creatureCard ? (fragment.actionHeading ? "heading" : "prose") : "legacy" })) {
       if (token.icon) units.push(token);
       else for (const part of String(token.text ?? "").split(/(\s+)/).filter(Boolean)) units.push({ text: part, bold: fragment.bold });
     }
@@ -114,8 +114,23 @@ function wrapUnits(units, maxWidth, size, widthOf) {
       width = 0;
       if (!unit.icon && /^\s+$/.test(unit.text)) continue;
     }
-    current.push(unit);
-    width += nextWidth;
+    if (!unit.icon && nextWidth > maxWidth) {
+      // Hard-wrap exceptionally long words without dropping characters.
+      for (const character of Array.from(unit.text)) {
+        const piece = { ...unit, text: character };
+        const pieceWidth = unitWidth(piece, size, widthOf);
+        if (current.length && width + pieceWidth > maxWidth) {
+          lines.push(current);
+          current = [];
+          width = 0;
+        }
+        current.push(piece);
+        width += pieceWidth;
+      }
+    } else {
+      current.push(unit);
+      width += nextWidth;
+    }
   }
   if (current.length) lines.push(current);
   return lines.length ? lines : [[]];
@@ -145,13 +160,8 @@ function headerLayout(name, maxWidth, widthOf) {
   for (let size = 25; size >= 18; size -= 1) {
     if (widthOf(name, size, true) <= maxWidth) return { lines: [name], size };
   }
-  const words = String(name ?? "").split(/\s+/).filter(Boolean);
-  const lines = ["", ""];
-  for (const word of words) {
-    const candidate = [lines[0], word].filter(Boolean).join(" ");
-    if (widthOf(candidate, 18, true) <= maxWidth || !lines[0]) lines[0] = candidate;
-    else lines[1] = [lines[1], word].filter(Boolean).join(" ");
-  }
+  const lines = wrapUnits(String(name ?? "").split(/(\s+)/).filter(Boolean).map((text) => ({ text, bold: true })), maxWidth, 18, widthOf)
+    .map((units) => units.map((unit) => unit.text).join("").trimEnd());
   return { lines: lines.filter(Boolean), size: 18 };
 }
 
@@ -166,7 +176,7 @@ function defenseFragments(rows) {
   return fragments;
 }
 
-function displayRows(rows) {
+function displayRows(rows, creatureCard = false) {
   const result = [];
   const defenses = defenseFragments(rows);
   let defensesAdded = false;
@@ -185,7 +195,32 @@ function displayRows(rows) {
       result.push({ label: "", value: value.replace(/,\s*(?=(?:Str|Dex|Con|Int|Wis|Cha)\b)/g, "; "), kind: "abilities" });
       continue;
     }
-    if (/\bSpells$/i.test(label) && value.includes(",")) {
+    if (creatureCard && /\bSpells$/i.test(label)) {
+      // Only split at explicit rank headings, never at commas inside spell lists.
+      const rank = /(?:\s*[-–—;]\s*|\s+)(?=(?:Cantrips?\b|\d+(?:st|nd|rd|th)\b))/gi;
+      const parts = [];
+      let depth = 0;
+      let cursor = 0;
+      let scanned = 0;
+      for (const match of value.matchAll(rank)) {
+        for (; scanned < match.index; scanned++) {
+          if (value[scanned] === "(") depth++;
+          if (value[scanned] === ")") depth = Math.max(0, depth - 1);
+        }
+        if (depth !== 0) continue;
+        parts.push(value.slice(cursor, match.index));
+        cursor = match.index + match[0].length;
+      }
+      parts.push(value.slice(cursor));
+      // Do not separate a cantrip rank from its heading.
+      parts.filter((part) => part.trim()).forEach((part, index) => result.push({
+        label: index === 0 ? label : "",
+        value: part.trim(),
+        kind: "spell-list",
+      }));
+      continue;
+    }
+    if (!creatureCard && /\bSpells$/i.test(label) && value.includes(",")) {
       const parts = value.split(/\s*,\s*/).map((part) => part.trim()).filter(Boolean);
       parts.forEach((part, index) => {
         result.push({
@@ -215,10 +250,28 @@ function proseFragments(value) {
   return pieces;
 }
 
-function rowFragments(row) {
+function rowFragments(row, creatureCard = false) {
   if (row.fragments) return row.fragments;
   const fragments = [];
   if (row.label) fragments.push({ text: row.label + " ", bold: true });
+  if (creatureCard) {
+    const heading = row.kind === "action" || ["Melee", "Ranged"].includes(row.label);
+    const marker = /^(\[(?:one-action|two-actions?|three-actions?|free-action|reaction|one-to-three-actions?)\]|One to Three Actions?|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|◆{1,3}|◇|↺|↻|>{1,3}|[123])(?=\s|$)/i;
+    const match = heading ? row.value.match(marker) : null;
+    let body = row.value;
+    if (match) {
+      fragments.push({ text: match[0] + " ", actionHeading: true });
+      body = body.slice(match[0].length).trimStart();
+    }
+    for (const part of body.split(/(\*\*[^*]+\*\*)/g).filter(Boolean)) {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        const label = part.slice(2, -2);
+        if (/^(Trigger|Requirements?|Frequency|Effect|Critical Success|Success|Failure|Critical Failure|Special|Cost)$/i.test(label)) fragments.push({ break: true });
+        fragments.push({ text: label, bold: true });
+      } else fragments.push({ text: part });
+    }
+    return fragments;
+  }
   if (!row.label) {
     const actionMatch = row.value.match(/^(.{1,72}?)\s+((?:>{1,3}|◆{1,3}|◇|↻|↺|[123]|Single Action|Two Actions|Three Actions|Free Action|Reaction))(\s*\([^)]*\))?\s*(.*)$/);
     if (actionMatch) {
@@ -239,7 +292,7 @@ function rowFragments(row) {
   return fragments;
 }
 
-export async function renderStatCardSvgFile({ header, name, rows, tokenFile, artFile, width = 1400, measureText } = {}) {
+export async function renderStatCardSvgFile({ header, name, rows, tokenFile, artFile, source, creatureCard = false, width = 1400, measureText } = {}) {
   const widthOf = measureText ?? canvasTextWidth() ?? estimateTextWidth;
   const tokenData = await embeddedImage(tokenFile);
   const artData = await embeddedImage(artFile);
@@ -253,7 +306,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const typeRow = rows.find((row) => row.label === "Type");
   const creatureType = String(typeRow?.value ?? "").match(/\b(?:Creature\s+[-+]?\d+|Item\s+[-+]?\d+|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Cantrip)\b/i)?.[0] ?? "";
   const traits = chipText(typeRow?.value);
-  const bodyRows = displayRows(rows);
+  const bodyRows = displayRows(rows, creatureCard);
   const content = [];
 
   if (artData) {
@@ -265,9 +318,9 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const titleLeft = tokenData ? 72 : left;
   const creatureSize = 20;
   const creatureWidth = creatureType ? widthOf(creatureType.toUpperCase(), creatureSize, true) : 0;
-  const title = headerLayout(String(name ?? "").toUpperCase(), Math.max(130, topRight - titleLeft - creatureWidth - 46), widthOf);
+  const title = headerLayout(String(name ?? "").toUpperCase(), Math.max(50, topRight - titleLeft - creatureWidth - 14), widthOf);
   if (header) content.push(textNode({ x: titleLeft, y: 20, text: header, size: 12, weight: "700" }));
-  title.lines.forEach((line, index) => content.push(`<text id="${index ? "stat-card-title-continuation" : "stat-card-title"}" x="${titleLeft}" y="${45 + index * 22}" font-family="Arial, Helvetica, sans-serif" font-size="${title.size}" font-weight="700" fill="${INK}">${escapeXml(line)}</text>`));
+  title.lines.forEach((line, index) => content.push(`<text id="${index ? "stat-card-title-continuation-" + index : "stat-card-title"}" x="${titleLeft}" y="${45 + index * 22}" font-family="Arial, Helvetica, sans-serif" font-size="${title.size}" font-weight="700" fill="${INK}">${escapeXml(line)}</text>`));
   if (creatureType) content.push(`<text id="stat-card-creature" x="${topRight}" y="45" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="${creatureSize}" font-weight="700" fill="${INK}">${escapeXml(creatureType.toUpperCase())}</text>`);
 
   let y = 72 + Math.max(0, title.lines.length - 1) * 22;
@@ -276,7 +329,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     let x = left;
     for (const [index, raw] of traits.entries()) {
       const label = raw.toUpperCase();
-      const chipWidth = Math.max(31, label.length * 11 * 0.68 + 13);
+      const chipWidth = Math.max(31, widthOf(label, 11, true) + 13);
       if (x > left && x + chipWidth > topRight) {
         x = left;
         y += 24;
@@ -298,19 +351,19 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
       content.push(lineNode(left, y - 10, rowRight));
       y += 8;
     }
-    if (["abilities", "ac", "speed"].includes(row.kind)) {
+    if (["abilities", "ac", "speed"].includes(row.kind) || (creatureCard && row.label === "Speed")) {
       content.push(lineNode(left, y - 8, rowRight));
       y += 12;
     }
     const firstIndent = 0;
     const continuationIndent = row.kind === "item-prose" ? 0 : row.kind.startsWith("item-") ? 12 : row.kind === "ability" ? ABILITY_BODY_INDENT : 26;
     const lineWidth = rowRight - left - Math.max(firstIndent, continuationIndent);
-    const lines = wrapUnits(styledUnits(rowFragments(row)), lineWidth, BODY_SIZE, widthOf);
+    const lines = wrapUnits(styledUnits(rowFragments(row, creatureCard), creatureCard), lineWidth, BODY_SIZE, widthOf);
     for (let index = 0; index < lines.length; index += 1) {
       renderUnits(content, lines[index], left + (index > 0 ? continuationIndent : firstIndent), y, BODY_SIZE, widthOf);
       y += BODY_LINE_HEIGHT;
     }
-    if (row.kind === "ability") y += 2;
+    if (["ability", "action", "passive"].includes(row.kind)) y += 3;
     if (row.kind === "item-prose") y += 5;
     if (row.kind === "speed") {
       content.push(lineNode(left, y - 7, right));
@@ -318,6 +371,12 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     }
   }
 
+  if (creatureCard && source) {
+    y = Math.max(y, artBounds ? artBounds.y + artBounds.height + 18 : y);
+    y += 8;
+    const lines = wrapUnits(styledUnits([{ text: "Source: " + source }], true), right - left, 12, widthOf);
+    for (const line of lines) { renderUnits(content, line, left, y, 12, widthOf); y += 16; }
+  }
   const minimumHeight = artBounds ? artBounds.y + artBounds.height + 18 : 170;
   const height = Math.max(minimumHeight, Math.ceil(y + 36));
   content.push("<line id=\"stat-card-final-rule\" x1=\"" + left + "\" y1=\"" + (height - 18) + "\" x2=\"" + right + "\" y2=\"" + (height - 18) + "\" stroke=\"" + RULE + "\" stroke-width=\"1.1\" />");

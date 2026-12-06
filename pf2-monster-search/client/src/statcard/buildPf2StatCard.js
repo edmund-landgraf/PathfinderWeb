@@ -3,8 +3,7 @@ import { renderStatCardSvgFile } from './statCardImage.js';
 
 function withCreatureHeading(monster) {
   const raw = String(monster.RawMD || monster.rawMD || '')
-    .replace(/\r\n/g, '\n')
-    .replace(/_([^_\n]+)_/g, '$1');
+    .replace(/\r\n?/g, '\n');
   if (findStatBlockStart(raw.split('\n'))) return raw;
   const name = monster.Name || monster.name || 'Creature';
   const level = monster.Level ?? monster.level ?? '?';
@@ -49,6 +48,8 @@ export async function buildPf2StatCardSvg(monster, artFile) {
     name: model.name,
     rows: statCardRowsFromModel(model),
     artFile,
+    source: model.source,
+    creatureCard: true,
     width: 700
   });
 }

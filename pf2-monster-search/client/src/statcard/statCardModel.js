@@ -1,3 +1,5 @@
+import { normalizePf2eActionTokens, decodeHtmlEntities } from "./pf2eActionIcons.js";
+
 const ABILITY_LABELS = new Set(["Str", "Dex", "Con", "Int", "Wis", "Cha"]);
 const SAVE_LABELS = new Set(["Fort", "Ref", "Will"]);
 const FIELD_LABELS = new Set([
@@ -11,8 +13,12 @@ function isFieldLabel(label) {
 }
 
 export function tidyStatValue(value) {
-  return String(value ?? "")
+  return decodeHtmlEntities(value)
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}])/gu, " ")
+    .replace(/(?<=\d)\s+(?=(?:st|nd|rd|th)\b)/gi, "")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
     .replace(/[\uFF0C\u3001]/g, ",")
     .replace(/\s+([,.;:])/g, "$1")
     .replace(/,{2,}/g, ",")
@@ -33,11 +39,11 @@ export function stripPf2Links(value) {
 }
 
 export function cleanStatText(value) {
-  return tidyStatValue(stripPf2Links(value).replace(/<[^>]+>/g, " ").replace(/\*\*/g, ""));
+  return tidyStatValue(stripPf2Links(decodeHtmlEntities(value)).replace(/<\/?[a-z][^>]*>/gi, " ").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1").replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "$1"));
 }
 
 function cleanInline(value) {
-  return tidyStatValue(stripPf2Links(value).replace(/<[^>]+>/g, " ").replace(/\*\*/g, ""));
+  return cleanStatText(value);
 }
 
 function titleCase(value) {
@@ -52,11 +58,12 @@ function signed(value) {
 
 function readableValue(value) {
   if (value == null) return "";
+  if (Array.isArray(value)) return value.map(readableValue).filter(Boolean).join(", ");
   if (typeof value === "object") {
     const entries = Object.entries(value).filter(([, amount]) => amount != null && amount !== "");
-    return entries.map(([name, amount]) => `${name} ${amount}`).join(", ");
+    return entries.map(([name, amount]) => `${name} ${readableValue(amount)}`).join(", ");
   }
-  const raw = tidyStatValue(value);
+  const raw = String(value).trim();
   if (!raw || raw === "." || /^and weaknesses\.?$/i.test(raw) || raw === "{}") return "";
   try {
     const parsed = JSON.parse(raw);
@@ -64,11 +71,11 @@ function readableValue(value) {
   } catch {
     // Plain stat text, not JSON.
   }
-  return raw;
+  return tidyStatValue(raw);
 }
 
 function addRow(rows, label, value, kind = "field") {
-  const cleaned = tidyStatValue(value);
+  const cleaned = cleanStatText(value);
   if (cleaned) rows.push({ label, value: cleaned, kind });
 }
 
@@ -103,19 +110,32 @@ export function structuredStatCardModel(row) {
   const level = row?.Level ?? row?.level;
   const sourceBook = readableValue(row?.SourceBook ?? row?.sourceBook);
   const sourcePage = readableValue(row?.SourcePage ?? row?.sourcePage);
-  return model(row?.Name ?? row?.name, Number.isFinite(Number(level)) ? `Creature ${level}` : "", traits, [sourceBook, sourcePage ? `pg. ${sourcePage}` : ""].filter(Boolean).join(" "), rows);
+  return model(row?.Name ?? row?.name, level != null && String(level).trim() !== "" && Number.isFinite(Number(level)) ? `Creature ${level}` : "", traits, [sourceBook, sourcePage ? `pg. ${sourcePage}` : ""].filter(Boolean).join(" "), rows);
 }
 
 export function apiStatCardModel(row) {
   const structured = structuredStatCardModel(row);
   const raw = rawMdStatCardModel(row?.RawMD ?? row?.rawMD, row?.Name ?? row?.name);
   if (!raw.rows.length) return structured;
-  const seen = new Set(structured.rows.map((entry) => entry.label));
-  const details = raw.rows.filter((entry) => {
-    if (entry.kind !== "field" || ["Melee", "Ranged"].includes(entry.label) || /\bSpells$/i.test(entry.label)) return true;
-    return !seen.has(entry.label);
-  });
-  return { ...structured, rows: [...structured.rows, ...details] };
+  // Preserve the source stat block's ordering and qualifiers. Use structured
+  // fields only to fill absent labels, not to replace more complete raw text.
+  const seen = new Set(raw.rows.filter((entry) => entry.kind === "field").map((entry) => entry.label));
+  const rows = [...raw.rows];
+  for (const entry of structured.rows) {
+    if (seen.has(entry.label)) continue;
+    const index = rows.findIndex((existing) => {
+      if (existing.kind !== "field") return false;
+      const position = structured.rows.findIndex((candidate) => candidate.label === existing.label);
+      return position > structured.rows.indexOf(entry);
+    });
+    if (index >= 0) rows.splice(index, 0, entry);
+    else {
+      const firstAttack = rows.findIndex((existing) => ["Melee", "Ranged"].includes(existing.label) || /\bSpells$/i.test(existing.label));
+      if (firstAttack >= 0) rows.splice(firstAttack, 0, entry);
+      else rows.push(entry);
+    }
+  }
+  return { ...structured, name: row?.Name ?? row?.name ?? raw.name, creature: raw.creature || structured.creature, source: raw.source || structured.source, rows };
 }
 
 const LEVEL_NUMBER = "[-+\\u2212\\u2013]?\\d+";
@@ -166,7 +186,7 @@ function boldSegments(line) {
 }
 
 function actionKind(rest) {
-  return /(?:Single Action|Two Actions|Three Actions|Free Action|Reaction|◆|◇|↻|↺)/i.test(rest) ? "action" : "passive";
+  return /^(?:One to Three Actions?|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|◆{1,3}|◇|↻|↺|>{1,3}|[123])(?=\s|$)/i.test(rest.trim()) ? "action" : "passive";
 }
 
 function parseHeader(line, fallbackName, followingLine = "") {
@@ -189,10 +209,11 @@ function traitWords(text) {
 }
 
 export function rawMdStatCardModel(rawMd, fallbackName) {
-  const lines = String(rawMd ?? "").replace(/\r/g, "").split("\n");
+  const lines = String(rawMd ?? "").replace(/\r\n?/g, "\n").split("\n");
   const start = findStatBlockStart(lines);
   if (!start) return model(fallbackName, "", [], "", []);
-  const header = parseHeader(lines[start.index], fallbackName, start.levelLine >= 0 ? lines[start.levelLine] : "");
+  const hasHeading = /^#{1,3}\s+/.test(lines[start.index]);
+  const header = hasHeading ? parseHeader(lines[start.index], fallbackName, start.levelLine >= 0 ? lines[start.levelLine] : "") : { name: fallbackName, creature: "" };
   const rows = [];
   const traits = [];
   let source = "";
@@ -207,7 +228,7 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
     pending = null;
   }
 
-  for (let index = start.index + 1; index < lines.length; index += 1) {
+  for (let index = start.index + (hasHeading ? 1 : 0); index < lines.length; index += 1) {
     const line = lines[index];
     if (index === start.levelLine) continue;
     if (index > start.index + 1 && /^#{1,3}\s+/.test(line)) break;
@@ -234,7 +255,8 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
     const segments = boldSegments(line);
     if (segments) {
       for (const segment of segments) {
-        const label = segment.label;
+        const canonical = [...FIELD_LABELS].find((field) => field.toLowerCase() === segment.label.replace(/:$/, "").toLowerCase());
+        const label = canonical || segment.label.replace(/:$/, "");
         const value = segment.value;
         if (/^Source$/i.test(label)) {
           flush();
@@ -247,8 +269,14 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
           pending.value = `${pending.value}${pending.value ? "; " : ""}Damage ${value}`;
           continue;
         }
+        // Keep subordinate labels and inline emphasis attached to their owner.
+        if (pending && (/^(Trigger|Requirements?|Frequency|Effect|Critical Success|Success|Failure|Critical Failure|Special|Cost)$/i.test(label) ||
+            (segment !== segments[0] && !isFieldLabel(label)))) {
+          pending.value += `${pending.value ? " " : ""}**${label}**${value ? " " + value : ""}`;
+          continue;
+        }
         flush();
-        pending = { label, value, kind: isFieldLabel(label) ? "field" : actionKind(value) };
+        pending = { label, value, kind: isFieldLabel(label) ? "field" : actionKind(normalizePf2eActionTokens(value)) };
       }
       continue;
     }
@@ -274,8 +302,8 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
 }
 
 function modifier(value) {
-  const match = tidyStatValue(value).match(/^([+\-]?\d+)/);
-  return match ? (match[1].startsWith("+") || match[1].startsWith("-") ? match[1] : `+${match[1]}`) : tidyStatValue(value);
+  const text = tidyStatValue(value);
+  return /^\d/.test(text) ? `+${text}` : text;
 }
 
 function combineRows(rows) {
@@ -289,7 +317,7 @@ function combineRows(rows) {
   };
   const flushDefense = () => {
     const saveValue = saves.map((row) => `${row.label} ${modifier(row.value)}`).join(", ");
-    if (ac || saveValue) output.push({ label: "AC", value: [ac ? tidyStatValue(ac.value).match(/^\d+/)?.[0] ?? tidyStatValue(ac.value) : "", saveValue].filter(Boolean).join("; "), kind: "field" });
+    if (ac || saveValue) output.push({ label: ac ? "AC" : "", value: [ac ? tidyStatValue(ac.value) : "", saveValue].filter(Boolean).join("; "), kind: "ac" });
     ac = null;
     saves = [];
   };
