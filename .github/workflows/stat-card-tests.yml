@@ -1,14 +1,20 @@
-name: Stat-card tests
+name: Stat-card tests and frontend build
 on:
   push:
     paths:
-      - 'pf2-monster-search/client/src/statcard/**'
-      - 'pf2-monster-search/client/package.json'
+      - 'pf2-monster-search/client/**'
+      - 'pf2-monster-search/scripts/**'
+      - 'pf2-monster-search/package*.json'
+      - 'pf2-monster-search/schemas/**'
+      - 'pf2-monster-search/images/**'
       - '.github/workflows/stat-card-tests.yml'
   pull_request:
     paths:
-      - 'pf2-monster-search/client/src/statcard/**'
-      - 'pf2-monster-search/client/package.json'
+      - 'pf2-monster-search/client/**'
+      - 'pf2-monster-search/scripts/**'
+      - 'pf2-monster-search/package*.json'
+      - 'pf2-monster-search/schemas/**'
+      - 'pf2-monster-search/images/**'
       - '.github/workflows/stat-card-tests.yml'
 permissions:
   contents: read
@@ -24,3 +30,18 @@ jobs:
         with:
           node-version: '22'
       - run: npm run test:statcard
+      - run: node scripts/test_markdown_extract_unit.mjs
+  frontend-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pf2-monster-search/client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
