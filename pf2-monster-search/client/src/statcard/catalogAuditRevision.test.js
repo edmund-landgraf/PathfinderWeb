@@ -59,7 +59,7 @@ test('optional variants remain separate and visible on both cards',async()=>{
   assert.ok(m.rows.some(r=>/1d8\+8/.test(r.value)));
   assert.deepEqual(card1Model(r).rows.map(({action,body,...row})=>row),m.rows);
   const svg=await (await buildPf2StatCardSvg(r)).text();
-  assert.match([...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(x=>x[1]).join(' '),/Scorpion\s+Tails/i);
+  assert.match([...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(x=>x[1].replace(/<[^>]*>/g,'')).join(' '),/Scorpion\s+Tails/i);
 });
 test('malformed joined dice label retains DC 28 and 1d6 separately',()=>{
   const m=creatureCardModel(get('monster',630)),text=m.rows.map(r=>r.label+' '+r.value).join(' ');
