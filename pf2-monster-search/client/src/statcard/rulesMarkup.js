@@ -75,6 +75,8 @@ export function splitItemSections(raw) {
 }
 const DETAILS=/^(?:Frequency|Trigger|Requirements?|Effect|Cost|Special|Critical Success|Success|Failure|Critical Failure|Saving Throw|Maximum Duration|Onset|Stage \d+(?:\s*\([^)]*\))?|Craft Requirements|Critical Effect)$/i;
 const TIER=/^(?:Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\(|$)/i;
+const SPELL_ALIASES={tradition:'Traditions',bloodline:'Bloodlines',deity:'Deities',domain:'Domains',target:'Targets','spell list':'Spell Lists'};
+const SPELL_EFFECT=/^(?:Willing Living Creature|Undead Creature|Dragon Breath|Tradition Resistance)$/i;
 const ACTION=/^(?:Activate\b|Activation\b)/i;
 export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
   const fields={},bodyRows=[],traits=[];
@@ -82,7 +84,8 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
   let pending=null,headerOpen=true,cast='',source='',level='';
   function flush(){
     if(!pending)return;
-    const value=cleanStatText(pending.parts.join(' ').replace(/;\s*$/,'')).replace(/(\d)-\s+(?=foot\b|feet\b)/gi,'$1-');
+    let value=cleanStatText(pending.parts.join(' ').replace(/;\s*$/,'')).replace(/(\d)-\s+(?=foot\b|feet\b)/gi,'$1-');
+    if(spell)value=value.replace(/([a-z)])\.(?=[A-Z]|\d+\s)/g,'$1. ').replace(/\bSingle Action(?=jaws\b)/gi,'Single Action ');
     const key=pending.label.toLowerCase();
     if(value){
       if(key==='traits')traits.push(value);
@@ -97,17 +100,36 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
     pending=null;
   }
   let text=normalizeRulesMarkup(raw);
+  if(spell)text=text.replace(/^(\s*\|[^\n]*\|\s*)\n\s*-\s*(\*\*Saving Throw\*\*)\s*\|\s*$/gim,(_,head,last)=>head.trim()+' '+last+' |');
   // Separate only explicit recognized labels. Inline emphasized spell names stay intact.
   text=text.replace(/\*\*([^*\n]+)\*\*/g,(whole,label,offset,str)=>{
     const key=label.trim().replace(/:$/,'').toLowerCase();
-    const known=header.has(key)||DETAILS.test(label)||ACTION.test(label)||/^heightened\b/i.test(label)||(!spell&&/^(?:cantrips?|\d+(?:st|nd|rd|th))$/i.test(key));
+    const known=header.has(key)||(spell&&(header.has(SPELL_ALIASES[key]?.toLowerCase())||SPELL_EFFECT.test(label)))||DETAILS.test(label)||ACTION.test(label)||/^heightened\b/i.test(label)||(!spell&&/^(?:cantrips?|\d+(?:st|nd|rd|th))$/i.test(key));
     const prefix=str.slice(str.lastIndexOf('\n',offset-1)+1,offset);
+    if(spell&&/^\s*\|/.test(prefix))return whole;
     return known&&offset>0&&prefix.trim()&&!/^\s*[-*]\s*$/.test(prefix)?'\n'+whole:whole;
   });
   const lines=text.split('\n');
+  let tableHeader=null;
   for(let i=0;i<lines.length;i++){
     const line=lines[i].trim();
     if(!line){if(!pending||pending.parts.some(p=>p.trim()))flush();continue;}
+    if(spell&&/^\|.*\|$/.test(line)){
+      flush();headerOpen=false;
+      const cells=line.slice(1,-1).split('|').map(c=>cleanStatText(c.trim()));
+      if(cells.every(c=>/^:?-+:?$/.test(c)))continue;
+      const explicitHeader=/^\|\s*\*\*/.test(line);
+      const nextSeparator=/^\s*\|[\s:|-]+\|\s*$/.test(lines[i+1]||'');
+      if(nextSeparator&&cells.join('|').toLowerCase()==='roll|result'&&lines[i+2]?.trim().startsWith('| **'))continue;
+      if(explicitHeader||nextSeparator){
+        tableHeader=cells;
+        bodyRows.push({label:cells[0],value:cells.slice(1).join(' | '),kind:'item-table-header'});
+        continue;
+      }
+      const value=tableHeader&&cells.length===tableHeader.length?cells.slice(1).map((cell,j)=>tableHeader[j+1]+': '+cell).join('; '):cells.slice(1).join(' | ');
+      bodyRows.push({label:cells[0],value,kind:'item-table-row'});continue;
+    }
+    tableHeader=null;
     if(/^#{1,6}(?:\s|$)/.test(line)){
       flush();
       const title=line.replace(/^#+\s*/,'');
@@ -123,23 +145,28 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
     if(headerOpen && /^-\s+\S/.test(line)){flush();traits.push(cleanStatText(line.replace(/^-\s+/,'')));continue;}
     if(headerOpen && /^(?:Item|Spell|Focus|Cantrip|Feat)\s*\d*\+?$/i.test(line)){flush();level=line;continue;}
     if(headerOpen && spell && /^(?:Single Action to Three Actions|One to Three Actions|Single Action|One Action|Two Actions?|Three Actions?|Reaction|Free Action|\[(?:one-action|two-actions?|three-actions?|reaction|free-action|one-to-three-actions?)\]|◆{1,3}|◇|↺)$/i.test(line)){flush();cast=line;continue;}
-    const tier=spell&&!headerOpen&&line.match(/^(?:[-*]\s*)?(Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)\s+(.+)$/i);
+    const tier=spell&&!headerOpen&&line.match(/^(?:[-*]\s*)?(Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\()\s*(.+)$/i);
     if(tier){flush();pending={label:tier[1],parts:[tier[2]],kind:'item-action-tier'};continue;}
     const bold=line.match(/^(?:[-*]\s*)?\*\*([^*]+)\*\*\s*[:;]?\s*(.*)$/);
     if(bold){
       let label=bold[1].trim().replace(/:$/,'');
-      if(/^Target$/i.test(label))label='Targets';
+      if(spell)label=SPELL_ALIASES[label.toLowerCase()]||label;
+      else if(/^Target$/i.test(label))label='Targets';
       const key=label.toLowerCase();
       const rankLine=!spell&&/^(?:cantrips?|\d+(?:st|nd|rd|th))$/i.test(key);
-      const isHeader=!rankLine&&(header.has(key)||/^(?:traits|source|item|spell|focus|cantrip)$/.test(key));
+      const isHeader=!rankLine&&(!spell||headerOpen)&&(header.has(key)||/^(?:traits|source|item|spell|focus|cantrip)$/.test(key));
       const detail=DETAILS.test(label),activation=ACTION.test(label),height=/^heightened\b/i.test(label);
-      if(isHeader||detail||activation||height||rankLine){
+      const spellDetail=spell&&!headerOpen&&(SPELL_EFFECT.test(label)||/^\s*[-*]\s+\*\*/.test(line)||header.has(key));
+      if(isHeader||detail||activation||height||rankLine||spellDetail){
         flush();
-        const kind=activation?'item-activation':height?'item-heightened':rankLine?'item-detail':detail&&!isHeader?'item-detail':'field';
+        const kind=activation?'item-activation':height?'item-heightened':rankLine||spellDetail?'item-detail':detail&&!isHeader?'item-detail':'field';
         pending={label,parts:[bold[2]],kind};continue;
       }
     }
     if(/^[-*]$/.test(line))continue;
+    if(spell&&!headerOpen&&/^[-*]\s+/.test(line)){
+      flush();pending={label:'',parts:[line.replace(/^[-*]\s+/,'')],kind:'item-list'};continue;
+    }
     if(!pending)pending={label:'',parts:[],kind:'item-prose'};
     pending.parts.push(line);
   }

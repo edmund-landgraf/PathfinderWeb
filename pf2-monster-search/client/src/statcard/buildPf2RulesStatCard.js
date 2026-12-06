@@ -1,6 +1,6 @@
 import { cleanStatText, statCardRowsFromModel } from './statCardModel.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
-import { parseCardMarkup, sourceText } from './rulesMarkup.js';
+import { parseCardMarkup, sourceText, field as structuredField } from './rulesMarkup.js';
 import { tokenizeStatValue } from './pf2eActionIcons.js';
 
 function field(record, name) {
@@ -103,14 +103,14 @@ export function featModel(feat) {
 
 export function spellModel(spell) {
   const markup=parseCardMarkup(spell?.RawMD??spell?.rawMD??spell?.Summary,
-    ['Traditions','Cast','Range','Area','Targets','Target','Defense','Duration','Saving Throw','Trigger','Requirements','Cost','Components','Bloodlines','Deities','Domains'],{spell:true});
-  const rank=spell?.Rank??spell?.rank;
-  const spellType=field(spell,'SpellType');
+    ['Traditions','Cast','Range','Area','Targets','Target','Defense','Duration','Saving Throw','Trigger','Requirements','Cost','Components','Bloodlines','Deities','Domains','Spell Lists','Mystery','Patron Theme','Frequency'],{spell:true});
+  const rank=spell?.Rank??spell?.rank??markup.level.match(/\d+/)?.[0];
+  const spellType=field(spell,'SpellType')||markup.level.split(/\s+/)[0];
   const cantrip=/^cantrip$/i.test(spellType)||(rank!=null&&Number(rank)===0);
-  const traits=traitList([field(spell,'Rarity'),...markup.traits,field(spell,'Traits')].filter(Boolean).join(', '));
+  const traits=traitList([field(spell,'Rarity'),...(markup.traits.length?markup.traits:[structuredField(spell,'Traits')])].filter(Boolean).join(', '));
   const rows=[];
   const f=markup.fields;
-  addRow(rows,'Traditions',f.traditions||field(spell,'Traditions'));
+  addRow(rows,'Traditions',f.traditions||structuredField(spell,'Traditions','Tradition'));
   let cast=f.cast||markup.cast||field(spell,'Actions');
   cast=cast.replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions');
   const components=f.components||field(spell,'Components');
@@ -127,9 +127,9 @@ export function spellModel(spell) {
   addRow(rows,'Targets',f.targets||field(spell,'Targets')||field(spell,'Target'));
   addRow(rows,'Defense',f.defense||f['saving throw']||field(spell,'Defense'));
   addRow(rows,'Duration',f.duration||(/^\d+$/.test(duration)?duration+' (source duration details unavailable)':duration));
-  for(const label of ['Bloodlines','Deities','Domains'])addRow(rows,label,f[label.toLowerCase()]);
+  for(const label of ['Frequency','Bloodlines','Deities','Domains','Spell Lists','Mystery','Patron Theme'])addRow(rows,label,f[label.toLowerCase()]);
   rows.push(...markup.bodyRows);
-  return {name:field(spell,'Name')||'Spell',creature:cantrip?'Cantrip':(rank!=null&&String(rank).trim()!==''?(/focus/i.test(spellType)?'Focus ':'Spell ')+rank:(/focus/i.test(spellType)?'Focus':'Spell')),traits,rows,source:markup.source||sourceText(spell)};
+  return {name:field(spell,'Name')||'Spell',creature:cantrip?(rank!=null&&Number(rank)>0?'Cantrip '+rank:'Cantrip'):(rank!=null&&String(rank).trim()!==''?(/focus/i.test(spellType)?'Focus ':'Spell ')+rank:(/focus/i.test(spellType)?'Focus':'Spell')),traits,rows,source:markup.source||sourceText(spell)};
 }
 
 export function buildPf2FeatStatCardSvg(feat, artFile) {
@@ -151,6 +151,7 @@ function escapeHtml(value) {
 }
 
 function actionGlyphs(value, heading=false) {
+  if(heading&&/^\s*\d+\s+(?:rounds?|minutes?|hours?|days?|weeks?)\b/i.test(value))return String(value);
   const raw=String(value??'').replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions');
   const glyph={one:'◆',two:'◆◆',three:'◆◆◆',free:'◇',reaction:'↺',variable:'1–3'};
   return tokenizeStatValue(raw,{context:heading?'heading':'prose'}).map(t=>t.icon?glyph[t.icon]:t.text).join('');
@@ -170,6 +171,8 @@ function spellRowsHtml(model) {
     if(/^heightened\b/i.test(label))return '<div class="aon-spell-heightened"><div class="aon-spell-heightened-label">'+escapeHtml(label)+'</div><p>'+escapeHtml(value)+'</p></div>';
     if(/^(critical success|success|failure|critical failure)$/i.test(label))return '<div class="aon-degree"><span class="aon-degree-label">'+escapeHtml(label)+'</span><span>'+escapeHtml(value)+'</span></div>';
     if(row.kind==='item-action-tier')return '<p class="aon-stat-line"><strong>'+escapeHtml(actionGlyphs(label,true))+'</strong> '+escapeHtml(value)+'</p>';
+    if(row.kind==='item-section')return '<p class="aon-stat-line"><strong>'+escapeHtml(label)+'</strong></p>';
+    if(row.kind==='item-table-header')return '<p class="aon-stat-line"><strong>'+escapeHtml(label+' | '+value)+'</strong></p>';
     if(!label)return '<p class="aon-spell-text">'+escapeHtml(value)+'</p>';
     let body=escapeHtml(value);
     if(/^traditions$/i.test(label))body='<span class="aon-spell-traditions">'+escapeHtml(titleCase(value))+'</span>';
