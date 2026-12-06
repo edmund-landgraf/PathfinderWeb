@@ -1,9 +1,9 @@
 import { apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
+import { splitCreatureCardMarkdown } from '../markdownExtract.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
 
 function withCreatureHeading(monster) {
-  const raw = String(monster.RawMD || monster.rawMD || '')
-    .replace(/\r\n?/g, '\n');
+  const raw = splitCreatureCardMarkdown(monster.RawMD ?? monster.rawMD ?? '').rules;
   if (findStatBlockStart(raw.split('\n'))) return raw;
   const name = monster.Name || monster.name || 'Creature';
   const level = monster.Level ?? monster.level ?? '?';
@@ -19,7 +19,7 @@ function withCreatureHeading(monster) {
   return `## ${name} Creature ${level}\n\n${traits.join('\n')}\n\n${body}`.trim();
 }
 
-function cardModel(monster) {
+export function creatureCardModel(monster) {
   const prepared = { ...monster, RawMD: withCreatureHeading(monster) };
   const model = apiStatCardModel(prepared);
   const raw = rawMdStatCardModel(prepared.RawMD, prepared.Name || prepared.name);
@@ -43,7 +43,7 @@ function cardModel(monster) {
 }
 
 export async function buildPf2StatCardSvg(monster, artFile) {
-  const model = cardModel(monster);
+  const model = creatureCardModel(monster);
   return renderStatCardSvgFile({
     name: model.name,
     rows: statCardRowsFromModel(model),
