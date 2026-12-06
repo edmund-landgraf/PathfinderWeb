@@ -1,3 +1,4 @@
+import { spellRankLines } from './spellRankLines.js';
 import { actionIconGroup, iconLayoutSize, tokenizeStatValue } from "./pf2eActionIcons.js";
 
 const INK = "#171412";
@@ -81,7 +82,13 @@ function styledUnits(fragments, creatureCard = false) {
     }
     for (const token of tokenizeStatValue(raw, { context: creatureCard ? (fragment.actionHeading ? "heading" : "prose") : "legacy" })) {
       if (token.icon) units.push(token);
-      else for (const part of String(token.text ?? "").split(/(\s+)/).filter(Boolean)) units.push({ text: part, bold: fragment.bold });
+      else {
+        const text = String(token.text ?? "");
+        const parts = fragment.keepModifier
+          ? (text.match(/\S+\s+[+−-]\d+[,;]?|\s+|\S+/g) || [])
+          : text.split(/(\s+)/).filter(Boolean);
+        for (const part of parts) units.push({ text: part, bold: fragment.bold });
+      }
     }
     if (/\s$/.test(raw) && units.length && !/^\s+$/.test(units.at(-1)?.text ?? "")) {
       units.push({ text: " ", bold: fragment.bold });
@@ -195,28 +202,12 @@ function displayRows(rows, creatureCard = false) {
       result.push({ label: "", value: value.replace(/,\s*(?=(?:Str|Dex|Con|Int|Wis|Cha)\b)/g, "; "), kind: "abilities" });
       continue;
     }
-    if (creatureCard && /\bSpells$/i.test(label)) {
-      // Only split at explicit rank headings, never at commas inside spell lists.
-      const rank = /(?:\s*[-–—;]\s*|\s+)(?=(?:Cantrips?\b|\d+(?:st|nd|rd|th)\b))/gi;
-      const parts = [];
-      let depth = 0;
-      let cursor = 0;
-      let scanned = 0;
-      for (const match of value.matchAll(rank)) {
-        for (; scanned < match.index; scanned++) {
-          if (value[scanned] === "(") depth++;
-          if (value[scanned] === ")") depth = Math.max(0, depth - 1);
-        }
-        if (depth !== 0) continue;
-        parts.push(value.slice(cursor, match.index));
-        cursor = match.index + match[0].length;
-      }
-      parts.push(value.slice(cursor));
-      // Do not separate a cantrip rank from its heading.
-      parts.filter((part) => part.trim()).forEach((part, index) => result.push({
+    if (creatureCard && /\bSpells$|^Rituals$/i.test(label)) {
+      spellRankLines(value).forEach((part, index) => result.push({
         label: index === 0 ? label : "",
-        value: part.trim(),
+        value: part,
         kind: "spell-list",
+        rankContinuation: index > 0,
       }));
       continue;
     }
@@ -268,7 +259,7 @@ function rowFragments(row, creatureCard = false) {
         const label = part.slice(2, -2);
         if (/^(Trigger|Requirements?|Frequency|Effect|Critical Success|Success|Failure|Critical Failure|Special|Cost)$/i.test(label)) fragments.push({ break: true });
         fragments.push({ text: label, bold: true });
-      } else fragments.push({ text: part });
+      } else fragments.push({ text: part, keepModifier: row.label === "Skills" });
     }
     return fragments;
   }
@@ -355,7 +346,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
       content.push(lineNode(left, y - 8, rowRight));
       y += 12;
     }
-    const firstIndent = 0;
+    const firstIndent = creatureCard && row.rankContinuation ? 18 : 0;
     const continuationIndent = row.kind === "item-prose" ? 0 : row.kind.startsWith("item-") ? 12 : row.kind === "ability" ? ABILITY_BODY_INDENT : 26;
     const lineWidth = rowRight - left - Math.max(firstIndent, continuationIndent);
     const lines = wrapUnits(styledUnits(rowFragments(row, creatureCard), creatureCard), lineWidth, BODY_SIZE, widthOf);
