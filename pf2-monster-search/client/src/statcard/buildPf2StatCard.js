@@ -1,5 +1,5 @@
 import { cleanStatText, apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
-import { splitCreatureCardMarkdown } from '../markdownExtract.js';
+import { splitCreatureCardMarkdown, looksLikeHtmlStatBlock, htmlStatBlockToText } from '../markdownExtract.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
 
 function withCreatureHeading(monster) {
@@ -22,7 +22,8 @@ function withCreatureHeading(monster) {
 // Peer sections are explicitly supplemental; never merge their attacks or defenses
 // into the base stat block. Include pre-stat variants and post-stat sidebars.
 export function creatureSupplementalSections(raw) {
-  const lines=String(raw??'').replace(/\r\n?/g,'\n').split('\n');
+  const text=looksLikeHtmlStatBlock(raw)?htmlStatBlockToText(raw):String(raw??'');
+  const lines=text.replace(/\r\n?/g,'\n').split('\n');
   const start=lines.findIndex(l=>/^#{1,3}\s+\[.*\b(?:Creature|NPC|Hazard)\s+[-−–]?\d+/i.test(l));
   if(start<0)return [];
   const depth=lines[start].match(/^#+/)[0].length;
@@ -35,7 +36,11 @@ export function creatureSupplementalSections(raw) {
       active={title:cleanStatText(h[2]),lines:[]};
       if(!/^(?:Description|Lore|Recall Knowledge)$/i.test(active.title))sections.push(active);
       else active=null;
-    }else if(active)active.lines.push(lines[i]);
+    }else if(active){
+      // The pre-stat AoN column often ends with Recall Knowledge metadata.
+      if(i<start&&/^\s*\*\*\[?(?:Recall Knowledge|Unspecific Lore|Specific Lore)\b/i.test(lines[i]))active=null;
+      else active.lines.push(lines[i]);
+    }
   }
   return sections.map(x=>({...x,raw:x.lines.join('\n').trim()})).filter(x=>x.raw&&(/\b\d+d\d+\b|\bDC\s*\d+|\b(?:Single Action|Two Actions|Three Actions|Reaction|Free Action)\b|\*\*(?:Melee|Ranged|Effect|Requirements?|Trigger|Frequency|AC|HP|Speed|Perception|Hardness)\*\*/i.test(x.raw)||/\b(?:variant|alternative|alternate|adaptation|glitches|aspects|armory)\b/i.test(x.title)));
 }

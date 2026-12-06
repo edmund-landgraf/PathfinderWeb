@@ -1,5 +1,5 @@
 import { creatureCardModel } from './buildPf2StatCard.js';
-import { splitCreatureCardMarkdown } from '../markdownExtract.js';
+import { splitCreatureCardMarkdown, looksLikeHtmlStatBlock, htmlStatBlockToText } from '../markdownExtract.js';
 import { tokenizeStatValue } from './pf2eActionIcons.js';
 
 const CORE = new Set(['Perception','Languages','Skills','Str','Dex','Con','Int','Wis','Cha','Items','AC','Fort','Ref','Will','HP','Hardness','Thresholds','All Saves','Immunities','Weaknesses','Resistances','Speed']);
@@ -17,7 +17,8 @@ export { spellRankLines } from './spellRankLines.js';
 
 export function card1Model(monster) {
   const model = creatureCardModel(monster);
-  const raw = monster.RawMD ?? monster.rawMD ?? '';
+  const source = monster.RawMD ?? monster.rawMD ?? '';
+  const raw = looksLikeHtmlStatBlock(source)?htmlStatBlockToText(source):source;
   const {description:leadDescription} = splitCreatureCardMarkdown(raw);
   // Preserve supplemental AoN text in the description view, not as base mechanics.
   const sourceLines = String(raw).replace(/\r\n?/g,'\n').split('\n');
