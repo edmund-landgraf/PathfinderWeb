@@ -1,0 +1,146 @@
+import { cleanStatText } from './statCardModel.js';
+import { decodeHtmlEntities } from './pf2eActionIcons.js';
+import { htmlStatBlockToText } from '../markdownExtract.js';
+
+export function field(record, ...names) {
+  for (const name of names) {
+    const key=Object.keys(record ?? {}).find(k=>k.toLowerCase()===name.toLowerCase());
+    const value=record?.[key];
+    if(value==null || typeof value==='boolean') continue;
+    let v=value;
+    if(typeof v==='string') {
+      try {const parsed=JSON.parse(v);if(parsed && typeof parsed==='object')v=parsed;} catch {}
+    }
+    const text=Array.isArray(v)?v.map(x=>typeof x==='object'?Object.entries(x).map(([k,v])=>k+' '+v).join(', '):x).join(', '):typeof v==='object'?Object.entries(v).map(([k,v])=>k+' '+v).join(', '):v;
+    const result=cleanStatText(text);
+    if(result && result!=='-') return result;
+  }
+  return '';
+}
+export function traitList(...values) {
+  const seen=new Set();
+  return values.flatMap(v=>String(v??'').split(/[,;]/)).map(v=>cleanStatText(v).trim()).filter(v=>{
+    const key=v.toLowerCase();
+    if(!v||key==='common'||seen.has(key))return false;
+    seen.add(key);return true;
+  }).map(v=>v.split(/\s+/).map(w=>w[0].toUpperCase()+w.slice(1)).join(' '));
+}
+export function sourceText(record) {
+  const book=field(record,'SourceBook'),page=field(record,'SourcePage');
+  return [book,page?'pg. '+page:''].filter(Boolean).join(' ');
+}
+// Preserve custom AoN title metadata and traits before stripping wrapper tags.
+export function normalizeRulesMarkup(raw) {
+  let s=String(raw??'').replace(/\r\n?/g,'\n');
+  s=s.replace(/<title\b([^>]*)>([\s\S]*?)<\/title>/gi,(_,attrs,body)=>{
+    const depth=attrs.match(/\blevel\s*=\s*["'](\d+)["']/i)?.[1]||'1';
+    const right=attrs.match(/\bright\s*=\s*["']([^"']+)["']/i)?.[1]||'';
+    return '\n'+(depth==='1'?'#':'##')+' '+cleanStatText(body)+'\n'+decodeHtmlEntities(right)+'\n';
+  });
+  s=s.replace(/<trait\b[^>]*\blabel\s*=\s*["']([^"']+)["'][^>]*\/?>/gi,(_,label)=>'\n- '+decodeHtmlEntities(label)+'\n');
+  s=s.replace(/<\/?(?:traits|column|row)\b[^>]*>/gi,'\n');
+  // Convert the supported HTML action spans and paragraph/strong markup.
+  if(/<(?:p|div|span|strong|b|tooltip|br|hr|li)\b/i.test(s))s=htmlStatBlockToText(s);
+  return s.trim();
+}
+export function splitItemSections(raw) {
+  const lines=normalizeRulesMarkup(raw).split('\n');
+  const result=[{name:'',level:'',lines:[]}];
+  let section=result[0];
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    const heading=line.match(/^(#{1,6})(?:\s+(.*))?$/);
+    if(heading && heading[1].length<=2) {
+      let title=heading[2]||'';
+      let next=i+1;
+      while(next<lines.length&&!lines[next].trim())next++;
+      if(!title&&next<lines.length){title=lines[next].trim();next++;}
+      while(next<lines.length&&!lines[next].trim())next++;
+      const same=cleanStatText(title).match(/^(.*?)\s+Item\s+(\d+\+?)$/i);
+      const level=same?.[2]||lines[next]?.trim().match(/^Item\s+(\d+\+?)$/i)?.[1]||'';
+      if(heading[1]==='#'||level){
+        if(heading[1]==='##'){section={name:'',level:'',lines:[]};result.push(section);}
+        section.name=same?.[1]||cleanStatText(title);section.level=level;
+        i=level&&!same?next:next-1;continue;
+      }
+    }
+    const lv=line.match(/^Item\s+(\d+\+?)$/i);
+    if(lv){section.level=lv[1];continue;}
+    section.lines.push(lines[i]);
+  }
+  return result.map(s=>({...s,raw:s.lines.join('\n')}));
+}
+const DETAILS=/^(?:Frequency|Trigger|Requirements?|Effect|Cost|Special|Critical Success|Success|Failure|Critical Failure|Saving Throw|Maximum Duration|Onset|Stage \d+(?:\s*\([^)]*\))?|Craft Requirements|Critical Effect)$/i;
+const TIER=/^(?:Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\(|$)/i;
+const ACTION=/^(?:Activate\b|Activation\b)/i;
+export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
+  const fields={},bodyRows=[],traits=[];
+  const header=new Set(headerLabels.map(x=>x.toLowerCase()));
+  let pending=null,headerOpen=true,cast='',source='',level='';
+  function flush(){
+    if(!pending)return;
+    const value=cleanStatText(pending.parts.join(' ').replace(/;\s*$/,''));
+    const key=pending.label.toLowerCase();
+    if(value){
+      if(key==='traits')traits.push(value);
+      else if(key==='source'){if(!source)source=value;}
+      else if(key==='item'||key==='spell'||key==='focus'||key==='cantrip')level=value;
+      else if(pending.kind==='field'){
+        // Keep repeated header labels rather than silently overwriting.
+        if(fields[key]&&fields[key]!==value)fields[key]+='; '+value;
+        else fields[key]=value;
+      } else bodyRows.push({label:pending.label,value,kind:pending.kind});
+    }
+    pending=null;
+  }
+  let text=normalizeRulesMarkup(raw);
+  // Separate only explicit recognized labels. Inline emphasized spell names stay intact.
+  text=text.replace(/\*\*([^*\n]+)\*\*/g,(whole,label,offset,str)=>{
+    const key=label.trim().replace(/:$/,'').toLowerCase();
+    const known=header.has(key)||DETAILS.test(label)||ACTION.test(label)||/^heightened\b/i.test(label);
+    return known&&offset>0&&str[offset-1]!=='\n'?'\n'+whole:whole;
+  });
+  const lines=text.split('\n');
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(!line){flush();continue;}
+    if(/^#{1,6}(?:\s|$)/.test(line)){
+      flush();
+      const title=line.replace(/^#+\s*/,'');
+      // AoN often emits a bare # followed by a linked title and standalone action/rank.
+      if(headerOpen){
+        if(!title){while(i+1<lines.length&&!lines[i+1].trim())i++;if(i+1<lines.length)i++;}
+        continue;
+      }
+      if(title)bodyRows.push({label:title,value:'',kind:'item-section'});
+      continue;
+    }
+    if(/^(?:---|\*\*\*|___)$/.test(line)){flush();headerOpen=false;continue;}
+    if(headerOpen && /^-\s+\S/.test(line)){flush();traits.push(cleanStatText(line.replace(/^-\s+/,'')));continue;}
+    if(headerOpen && /^(?:Item|Spell|Focus|Cantrip|Feat)\s*\d*\+?$/i.test(line)){flush();level=line;continue;}
+    if(headerOpen && spell && /^(?:Single Action to Three Actions|One to Three Actions|Single Action|One Action|Two Actions?|Three Actions?|Reaction|Free Action|\[(?:one-action|two-actions?|three-actions?|reaction|free-action|one-to-three-actions?)\]|◆{1,3}|◇|↺)$/i.test(line)){flush();cast=line;continue;}
+    const tier=spell&&!headerOpen&&line.match(/^(?:[-*]\s*)?(Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)\s+(.+)$/i);
+    if(tier){flush();pending={label:tier[1],parts:[tier[2]],kind:'item-action-tier'};continue;}
+    const bold=line.match(/^(?:[-*]\s*)?\*\*([^*]+)\*\*\s*[:;]?\s*(.*)$/);
+    if(bold){
+      let label=bold[1].trim().replace(/:$/,'');
+      if(/^Target$/i.test(label))label='Targets';
+      const key=label.toLowerCase();
+      const isHeader=header.has(key)||/^(?:traits|source|item|spell|focus|cantrip)$/.test(key);
+      const detail=DETAILS.test(label),activation=ACTION.test(label),height=/^heightened\b/i.test(label);
+      if(isHeader||detail||activation||height){
+        flush();
+        const kind=activation?'item-activation':height?'item-heightened':detail&&!isHeader?'item-detail':'field';
+        pending={label,parts:[bold[2]],kind};continue;
+      }
+    }
+    if(!pending)pending={label:'',parts:[],kind:'item-prose'};
+    pending.parts.push(line);
+  }
+  flush();
+  return {fields,bodyRows,traits,cast,source,level};
+}
+export function addRow(rows,label,value,kind='field'){
+  const v=cleanStatText(value);
+  if(v&&v!=='-')rows.push({label,value:v,kind});
+}
