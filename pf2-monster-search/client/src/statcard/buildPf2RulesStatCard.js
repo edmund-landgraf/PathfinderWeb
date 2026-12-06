@@ -68,9 +68,11 @@ export function spellModel(spell) {
   const rows=[];
   const f=markup.fields;
   addRow(rows,'Traditions',f.traditions||structuredField(spell,'Traditions','Tradition'));
-  let cast=f.cast||markup.cast||field(spell,'Actions');
+  const rawCast=f.cast||'';
+  const isComponents=/^(?:material|somatic|verbal|focus)(?:\s*,\s*(?:material|somatic|verbal|focus))*$/i.test(rawCast);
+  let cast=(isComponents?'':rawCast)||markup.cast||field(spell,'Actions');
   cast=cast.replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions');
-  const components=f.components||field(spell,'Components');
+  const components=(isComponents?rawCast:f.components)||field(spell,'Components');
   if(components&&!cast.toLowerCase().includes(components.toLowerCase()))cast=[cast,'('+components+')'].filter(Boolean).join(' ');
   addRow(rows,'Cast',cast);
   addRow(rows,'Trigger',f.trigger||field(spell,'TriggerText'));
@@ -140,7 +142,7 @@ function spellRowsHtml(model,kind='spell') {
     if(/^traditions$/i.test(label))body='<span class="aon-spell-traditions">'+escapeHtml(titleCase(value))+'</span>';
     if(/^cast$/i.test(label)){
       const m=value.match(/^(◆{1,3}|◇|↺|1–3)(?:\s*(.*))?$/);
-      if(m)body=escapeHtml(m[1])+(m[2]?' ('+escapeHtml(m[2].replace(/^\(|\)$/g,''))+')':'');
+      if(m)body=escapeHtml(m[1])+(m[2]?(/^\s*(?:to|or)\b/i.test(m[2])?' '+escapeHtml(m[2]):' ('+escapeHtml(m[2].replace(/^\(|\)$/g,''))+')'):'');
     }
     return '<p class="aon-stat-line"><strong>'+escapeHtml(label)+'</strong> '+body+'</p>';
   }).join('\n');
