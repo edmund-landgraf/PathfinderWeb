@@ -58,7 +58,7 @@ async function embeddedImage(file) {
 function chipText(value) {
   const seen = new Set();
   return String(value ?? "")
-    .replace(/^(?:Creature|Item)\s+[-+]?\d+\s*,?\s*/i, "")
+    .replace(/^(?:(?:Creature|Item|Feat|Spell|Focus)\s+[-+]?\d+\+?|Cantrip|Item|Feat|Spell|Focus)(?=\s*,|$)\s*,?\s*/i, "")
     .split(/,\s*/)
     .map((part) => part.trim())
     .filter((part) => {
@@ -193,7 +193,7 @@ function displayRows(rows, creatureCard = false) {
   for (const row of rows) {
     const label = row.label;
     const value = String(row.value ?? "").trim();
-    if ((!value && row.kind !== "passive") || label === "Type" || label === "Flavor") continue;
+    if ((!value && !['passive','item-section'].includes(row.kind)) || label === "Type" || label === "Flavor") continue;
     if (DEFENSE_LABELS.has(label)) {
       if (!defensesAdded && defenses.length) {
         result.push({ label: "", fragments: defenses, kind: "defense" });
@@ -244,15 +244,16 @@ function proseFragments(value) {
   return pieces;
 }
 
-function rowFragments(row, creatureCard = false) {
+function rowFragments(row, creatureCard = false, rulesCard = false) {
   if (row.fragments) return row.fragments;
   const fragments = [];
-  if (row.label) fragments.push({ text: row.label + " ", bold: true });
-  if (creatureCard) {
-    const heading = row.kind === "action" || ["Melee", "Ranged"].includes(row.label);
+  if (rulesCard && row.kind === 'item-action-tier') fragments.push({text:row.label+' ', actionHeading:true});
+  else if (row.label) fragments.push({ text: row.label + " ", bold: true });
+  if (creatureCard || rulesCard) {
+    const heading = row.kind === "action" || ["Melee", "Ranged"].includes(row.label) || (rulesCard && (row.kind === "item-activation" || /^(Cast|Action)$/i.test(row.label)));
     const marker = /^(\[(?:one-action|two-actions?|three-actions?|free-action|reaction|one-to-three-actions?)\]|One to Three Actions?|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|◆{1,3}|◇|↺|↻|>{1,3}|[123])(?=\s|$)/i;
-    const match = heading ? row.value.match(marker) : null;
-    let body = row.value;
+    let body = rulesCard ? row.value.replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions') : row.value;
+    const match=heading?body.match(marker):null;
     if (match) {
       fragments.push({ text: match[0] + " ", actionHeading: true });
       body = body.slice(match[0].length).trimStart();
@@ -286,19 +287,19 @@ function rowFragments(row, creatureCard = false) {
   return fragments;
 }
 
-export async function renderStatCardSvgFile({ header, name, rows, tokenFile, artFile, source, creatureCard = false, width = 1400, measureText } = {}) {
+export async function renderStatCardSvgFile({ header, name, rows, tokenFile, artFile, source, creatureCard = false, rulesCard = false, width = 1400, measureText } = {}) {
   const widthOf = measureText ?? canvasTextWidth() ?? estimateTextWidth;
   const tokenData = await embeddedImage(tokenFile);
   const artData = await embeddedImage(artFile);
   const left = 18;
   const right = width - 18;
   const typeValue = String(rows.find((row) => row.label === "Type")?.value ?? "");
-  const framedArt = /^(?:Item|Feat|Spell)\s/i.test(typeValue);
+  const framedArt = /^(?:Item|Feat|Spell|Focus|Cantrip)(?:\s|,|$)/i.test(typeValue);
   const itemArtSize = Math.min(226, Math.floor(width * 0.32));
   const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
   const typeRow = rows.find((row) => row.label === "Type");
-  const creatureType = String(typeRow?.value ?? "").match(/\b(?:Creature\s+[-+]?\d+|Item\s+[-+]?\d+|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Cantrip)\b/i)?.[0] ?? "";
+  const creatureType = String(typeRow?.value ?? "").match(/^(?:Creature\s+[-+]?\d+|Item(?:\s+[-+]?\d+\+?)?|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Focus(?:\s+[-+]?\d+)?|Cantrip)(?=\s*,|$)/i)?.[0] ?? "";
   const traits = chipText(typeRow?.value);
   const bodyRows = displayRows(rows, creatureCard);
   const content = [];
@@ -340,7 +341,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
 
   for (const row of bodyRows) {
     const rowRight = artBounds && y < artBounds.y + artBounds.height + 8 ? topRight : right;
-    if (row.kind === "item-activation") {
+    if (row.kind === "item-activation" || row.kind === 'item-section') {
       y += 6;
       content.push(lineNode(left, y - 10, rowRight));
       y += 8;
@@ -352,7 +353,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     const firstIndent = creatureCard && row.rankContinuation ? 18 : 0;
     const continuationIndent = row.kind === "item-prose" ? 0 : row.kind.startsWith("item-") ? 12 : row.kind === "ability" ? ABILITY_BODY_INDENT : 26;
     const lineWidth = rowRight - left - Math.max(firstIndent, continuationIndent);
-    const lines = wrapUnits(styledUnits(rowFragments(row, creatureCard), creatureCard), lineWidth, BODY_SIZE, widthOf);
+    const lines = wrapUnits(styledUnits(rowFragments(row, creatureCard, rulesCard), creatureCard || rulesCard), lineWidth, BODY_SIZE, widthOf);
     for (let index = 0; index < lines.length; index += 1) {
       renderUnits(content, lines[index], left + (index > 0 ? continuationIndent : firstIndent), y, BODY_SIZE, widthOf);
       y += BODY_LINE_HEIGHT;
@@ -365,7 +366,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     }
   }
 
-  if (creatureCard && source) {
+  if ((creatureCard || rulesCard) && source) {
     y = Math.max(y, artBounds ? artBounds.y + artBounds.height + 18 : y);
     y += 8;
     const lines = wrapUnits(styledUnits([{ text: "Source: " + source }], true), right - left, 12, widthOf);

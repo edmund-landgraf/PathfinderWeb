@@ -1,5 +1,7 @@
 import { cleanStatText, statCardRowsFromModel } from './statCardModel.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
+import { parseCardMarkup, sourceText } from './rulesMarkup.js';
+import { tokenizeStatValue } from './pf2eActionIcons.js';
 
 function field(record, name) {
   const value = record?.[name];
@@ -100,36 +102,34 @@ export function featModel(feat) {
 }
 
 export function spellModel(spell) {
-  const markup = parseRulesMarkup(spell?.RawMD ?? spell?.rawMD ?? spell?.Summary, SPELL_HEADER);
-  const rank = spell?.Rank ?? spell?.rank;
-  const spellType = field(spell, 'SpellType');
-  const cantrip = /^cantrip$/i.test(spellType) || Number(rank) === 0;
-  const traits = traitList([
-    field(spell, 'Rarity'),
-    spellType,
-    markup.fields.traditions || field(spell, 'Traditions'),
-    field(spell, 'Traits')
-  ].filter(Boolean).join(', '));
-  const rows = [];
-  addRow(rows, 'Traditions', markup.fields.traditions || field(spell, 'Traditions'));
-  addRow(rows, 'Cast', markup.fields.cast || field(spell, 'Actions'));
-  addRow(rows, 'Range', markup.fields.range || field(spell, 'RangeText'));
-  addRow(rows, 'Area', markup.fields.area || field(spell, 'Area'));
-  addRow(rows, 'Targets', markup.fields.targets || field(spell, 'Targets'));
-  addRow(rows, 'Defense', markup.fields.defense || markup.fields['saving throw'] || field(spell, 'Defense'));
-  addRow(rows, 'Duration', markup.fields.duration || field(spell, 'Duration'));
-  const used = new Set(rows.map((row) => row.label.toLowerCase()));
-  for (const [key, value] of Object.entries(markup.fields)) {
-    if (used.has(key)) continue;
-    addRow(rows, titleCase(key), value);
-  }
-  rows.push(...markup.bodyRows.filter((row) => row.kind !== 'field'));
-  return {
-    name: field(spell, 'Name') || 'Spell',
-    creature: cantrip ? 'Cantrip' : (rank != null && String(rank).trim() !== '' ? `Spell ${rank}` : 'Spell'),
-    traits,
-    rows
-  };
+  const markup=parseCardMarkup(spell?.RawMD??spell?.rawMD??spell?.Summary,
+    ['Traditions','Cast','Range','Area','Targets','Target','Defense','Duration','Saving Throw','Trigger','Requirements','Cost','Components','Bloodlines','Deities','Domains'],{spell:true});
+  const rank=spell?.Rank??spell?.rank;
+  const spellType=field(spell,'SpellType');
+  const cantrip=/^cantrip$/i.test(spellType)||(rank!=null&&Number(rank)===0);
+  const traits=traitList([field(spell,'Rarity'),...markup.traits,field(spell,'Traits')].filter(Boolean).join(', '));
+  const rows=[];
+  const f=markup.fields;
+  addRow(rows,'Traditions',f.traditions||field(spell,'Traditions'));
+  let cast=f.cast||markup.cast||field(spell,'Actions');
+  cast=cast.replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions');
+  const components=f.components||field(spell,'Components');
+  if(components&&!cast.toLowerCase().includes(components.toLowerCase()))cast=[cast,'('+components+')'].filter(Boolean).join(' ');
+  addRow(rows,'Cast',cast);
+  addRow(rows,'Trigger',f.trigger||field(spell,'TriggerText'));
+  addRow(rows,'Requirements',f.requirements||field(spell,'Requirements'));
+  addRow(rows,'Cost',f.cost||field(spell,'Cost'));
+  addRow(rows,'Range',f.range||field(spell,'RangeText'));
+  // Numeric catalog area/duration fields do not encode shape or sustain conditions.
+  // Do not fabricate those details when a source description is unavailable.
+  const area=field(spell,'Area'),duration=field(spell,'Duration');
+  addRow(rows,'Area',f.area||(/^\d+$/.test(area)?area+' (source area details unavailable)':area));
+  addRow(rows,'Targets',f.targets||field(spell,'Targets')||field(spell,'Target'));
+  addRow(rows,'Defense',f.defense||f['saving throw']||field(spell,'Defense'));
+  addRow(rows,'Duration',f.duration||(/^\d+$/.test(duration)?duration+' (source duration details unavailable)':duration));
+  for(const label of ['Bloodlines','Deities','Domains'])addRow(rows,label,f[label.toLowerCase()]);
+  rows.push(...markup.bodyRows);
+  return {name:field(spell,'Name')||'Spell',creature:cantrip?'Cantrip':(rank!=null&&String(rank).trim()!==''?(/focus/i.test(spellType)?'Focus ':'Spell ')+rank:(/focus/i.test(spellType)?'Focus':'Spell')),traits,rows,source:markup.source||sourceText(spell)};
 }
 
 export function buildPf2FeatStatCardSvg(feat, artFile) {
@@ -150,21 +150,35 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-function actionGlyphs(value) {
-  return String(value ?? '')
-    .replace(/\[three-actions\]/gi, '◆◆◆')
-    .replace(/\[two-actions\]/gi, '◆◆')
-    .replace(/\[one-action\]/gi, '◆')
-    .replace(/\[reaction\]/gi, '↺')
-    .replace(/\[free-action\]/gi, '◇');
+function actionGlyphs(value, heading=false) {
+  const raw=String(value??'').replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions');
+  const glyph={one:'◆',two:'◆◆',three:'◆◆◆',free:'◇',reaction:'↺',variable:'1–3'};
+  return tokenizeStatValue(raw,{context:heading?'heading':'prose'}).map(t=>t.icon?glyph[t.icon]:t.text).join('');
 }
-
 function traitClass(name) {
   const key = name.toLowerCase();
   if (key === 'uncommon') return 'aon-trait aon-trait--uncommon';
   if (key === 'rare') return 'aon-trait aon-trait--rare';
   if (key === 'unique') return 'aon-trait aon-trait--unique';
   return 'aon-trait';
+}
+
+function spellRowsHtml(model) {
+  return model.rows.map(row=>{
+    const label=row.label||'';
+    const value=actionGlyphs(row.value,/^cast$/i.test(label));
+    if(/^heightened\b/i.test(label))return '<div class="aon-spell-heightened"><div class="aon-spell-heightened-label">'+escapeHtml(label)+'</div><p>'+escapeHtml(value)+'</p></div>';
+    if(/^(critical success|success|failure|critical failure)$/i.test(label))return '<div class="aon-degree"><span class="aon-degree-label">'+escapeHtml(label)+'</span><span>'+escapeHtml(value)+'</span></div>';
+    if(row.kind==='item-action-tier')return '<p class="aon-stat-line"><strong>'+escapeHtml(actionGlyphs(label,true))+'</strong> '+escapeHtml(value)+'</p>';
+    if(!label)return '<p class="aon-spell-text">'+escapeHtml(value)+'</p>';
+    let body=escapeHtml(value);
+    if(/^traditions$/i.test(label))body='<span class="aon-spell-traditions">'+escapeHtml(titleCase(value))+'</span>';
+    if(/^cast$/i.test(label)){
+      const m=value.match(/^(◆{1,3}|◇|↺|1–3)(?:\s*(.*))?$/);
+      if(m)body=escapeHtml(m[1])+(m[2]?' ('+escapeHtml(m[2].replace(/^\(|\)$/g,''))+')':'');
+    }
+    return '<p class="aon-stat-line"><strong>'+escapeHtml(label)+'</strong> '+body+'</p>';
+  }).join('\n');
 }
 
 function aonBlockHtml(kind, model, image) {
@@ -188,7 +202,7 @@ function aonBlockHtml(kind, model, image) {
   let actionGlyph = '';
   for (const row of model.rows || []) {
     const label = row.label || '';
-    const value = actionGlyphs(row.value);
+    const value = actionGlyphs(row.value, /^(?:Action|Cast)$/i.test(label));
     if (/^action$/i.test(label)) {
       actionGlyph = value;
       continue;
@@ -214,10 +228,9 @@ function aonBlockHtml(kind, model, image) {
     if (/^traditions$/i.test(label)) {
       body = `<span class="aon-spell-traditions">${escapeHtml(titleCase(value))}</span>`;
     } else if (/^cast$/i.test(label)) {
-      const components = value.replace(/^[◆◇↺\s]+/, '').trim();
-      const glyphs = value.slice(0, value.length - components.length).trim();
-      const wrapped = components ? ` (${components.replace(/^\(|\)$/g, '')})` : '';
-      body = `${escapeHtml(glyphs)}${escapeHtml(wrapped)}`;
+      const match=value.match(/^(◆{1,3}|◇|↺|1–3)(?:\s*(.*))?$/);
+      const components=match?.[2]?.trim()||'';
+      body=match?escapeHtml(match[1])+(components?' ('+escapeHtml(components.replace(/^\(|\)$/g,''))+')':''):escapeHtml(value);
     }
     lines.push(`<p class="aon-stat-line"><strong>${escapeHtml(label)}</strong> ${body}</p>`);
   }
@@ -232,12 +245,8 @@ function aonBlockHtml(kind, model, image) {
   <div class="aon-${block}-block-body">
     ${art}
     ${traits ? `<div class="aon-traits">${traits}</div>` : ''}
-    ${lines.join('\n')}
-    ${prose.slice(0, 1).join('\n')}
-    ${degrees.length ? `<div class="aon-degrees">${degrees.join('')}</div>` : ''}
-    ${prose.slice(1).join('\n')}
-    ${special.join('\n')}
-    ${heightened.join('\n')}
+    ${kind==='spell'?spellRowsHtml(model):[...lines,...prose.slice(0,1),degrees.length?`<div class="aon-degrees">${degrees.join('')}</div>`:'',...prose.slice(1),...special,...heightened].join('\n')}
+    ${model.source?`<p class="aon-stat-line"><strong>Source</strong> ${escapeHtml(model.source)}</p>`:''}
   </div>
 </article>`;
 }
@@ -256,6 +265,8 @@ export function buildPf2SpellStatCardSvg(spell, artFile) {
     name: model.name,
     rows: statCardRowsFromModel(model),
     artFile,
-    width: 700
+    width: 700,
+    rulesCard: true,
+    source: model.source
   });
 }
