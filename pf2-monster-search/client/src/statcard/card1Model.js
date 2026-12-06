@@ -17,7 +17,18 @@ export { spellRankLines } from './spellRankLines.js';
 
 export function card1Model(monster) {
   const model = creatureCardModel(monster);
-  const {description} = splitCreatureCardMarkdown(monster.RawMD ?? monster.rawMD ?? '');
+  const raw = monster.RawMD ?? monster.rawMD ?? '';
+  const {description:leadDescription} = splitCreatureCardMarkdown(raw);
+  // Preserve supplemental AoN text in the description view, not as base mechanics.
+  const sourceLines = String(raw).replace(/\r\n?/g,'\n').split('\n');
+  const creatureStart = sourceLines.findIndex(line => /^#{1,3}\s+\[.*\bCreature\s+[-−]?\d+/i.test(line));
+  let supplemental = '';
+  if (creatureStart >= 0) {
+    const depth = sourceLines[creatureStart].match(/^#+/)[0].length;
+    const next = sourceLines.findIndex((line,index) => index > creatureStart && /^#{1,6}\s+/.test(line) && line.match(/^#+/)[0].length <= depth);
+    if (next >= 0) supplemental = sourceLines.slice(next).join('\n').trim();
+  }
+  const description = [leadDescription, supplemental && !leadDescription.includes(supplemental) ? supplemental : ''].filter(Boolean).join('\n\n');
   const rows = model.rows.map(card1Row);
   return {...model, description, rows,
     front: rows.filter(row => CORE.has(row.label)),

@@ -321,7 +321,7 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
         }
         // Keep subordinate labels and inline emphasis attached to their owner.
         if (pending && /\b(?:Spells|Rituals)$/i.test(pending.label) && /^(?:\d+(?:st|nd|rd|th)|Cantrips?|Constant|At Will)\b/i.test(label)) {
-          pending.value += " - " + label + (value ? " " + value : "");
+          pending.value = tidyStatValue(pending.value) + " - " + label + (value ? " " + value : "");
           continue;
         }
         if (pending && (RULE_SUBLABEL.test(label) ||

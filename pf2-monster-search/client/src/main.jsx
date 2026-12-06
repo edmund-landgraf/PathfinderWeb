@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { card1Model, spellRankLines } from './statcard/card1Model.js';
+import { ruleBodyLines } from './statcard/ruleSublabels.js';
 import ReactMarkdown from 'react-markdown';
 import SwaggerUI from 'swagger-ui-react';
 import { Search, RotateCcw, ExternalLink, Image as ImageIcon, BookOpen, Award, Package, UserRound, Settings, Plus, Clipboard, Link as LinkIcon } from 'lucide-react';
@@ -3963,7 +3964,7 @@ function DetailCard({ monster }) {
 }
 
 function Card1RuleRow({ row }) {
-  const rankLines = /\bSpells$|^Rituals$/i.test(row.label) ? spellRankLines(row.body) : [row.body];
+  const rankLines = /\b(?:Spells|Rituals)$/i.test(row.label) ? spellRankLines(row.body) : ruleBodyLines(row.body);
   return <div className="card1RuleRow">
     {row.label && <strong>{row.label} </strong>}
     {row.action && <span className="card1Action" aria-label={row.action[1]} title={row.action[1]}>{row.action[0]} </span>}
