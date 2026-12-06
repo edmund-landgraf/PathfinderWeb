@@ -8,7 +8,7 @@ import { cleanStatText } from './statCardModel.js';
 import { ruleBodyLines } from './ruleSublabels.js';
 
 globalThis.File ??= File;
-const fixtures = ['a','b'].flatMap(letter => JSON.parse(readFileSync(new URL('./fixtures/complex-creatures-' + letter + '.json', import.meta.url),'utf8')));
+const fixtures = ['a','b','c','d'].flatMap(letter => JSON.parse(readFileSync(new URL('./fixtures/complex-creatures-' + letter + '.json', import.meta.url),'utf8')));
 const get = id => fixtures.find(f => f.id === id);
 const svgText = svg => [...svg.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].map(m => m[1].replace(/<[^>]*>/g,'')).join(' ').replace(/\s+/g,' ').replace(/&amp;/g,'&').trim();
 const coreText = fixture => {
