@@ -58,7 +58,7 @@ async function embeddedImage(file) {
 function chipText(value) {
   const seen = new Set();
   return String(value ?? "")
-    .replace(/^(?:(?:Creature|Item|Feat|Spell|Focus)\s+[-+]?\d+\+?|Cantrip|Item|Feat|Spell|Focus)(?=\s*,|$)\s*,?\s*/i, "")
+    .replace(/^(?:(?:Creature|Item|Weapon|Armor|Shield|Feat|Spell|Focus)\s+[-+]?\d+\+?|Cantrip(?:\s+\d+)?|Item|Weapon|Armor|Shield|Feat|Spell|Focus)(?=\s*,|$)\s*,?\s*/i, "")
     .split(/,\s*/)
     .map((part) => part.trim())
     .filter((part) => {
@@ -253,7 +253,7 @@ function rowFragments(row, creatureCard = false, rulesCard = false) {
     const heading = row.kind === "action" || ["Melee", "Ranged"].includes(row.label) || (rulesCard && (row.kind === "item-activation" || /^(Cast|Action)$/i.test(row.label)));
     const marker = /^(\[(?:one-action|two-actions?|three-actions?|free-action|reaction|one-to-three-actions?)\]|One to Three Actions?|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|◆{1,3}|◇|↺|↻|>{1,3}|[123])(?=\s|$)/i;
     let body = rulesCard ? row.value.replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions') : row.value;
-    const match=heading?body.match(marker):null;
+    const match=heading&&!(rulesCard&&/^(?:[123]\s+(?:rounds?|minutes?|hours?|days?|weeks?|months?|years?)\b|Single Action or more Actions\b)/i.test(body))?body.match(marker):null;
     if (match) {
       fragments.push({ text: match[0] + " ", actionHeading: true });
       body = body.slice(match[0].length).trimStart();
@@ -294,12 +294,12 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const left = 18;
   const right = width - 18;
   const typeValue = String(rows.find((row) => row.label === "Type")?.value ?? "");
-  const framedArt = /^(?:Item|Feat|Spell|Focus|Cantrip)(?:\s|,|$)/i.test(typeValue);
+  const framedArt = /^(?:Item|Weapon|Armor|Shield|Feat|Spell|Focus|Cantrip)(?:\s|,|$)/i.test(typeValue);
   const itemArtSize = Math.min(226, Math.floor(width * 0.32));
   const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
   const typeRow = rows.find((row) => row.label === "Type");
-  const creatureType = String(typeRow?.value ?? "").match(/^(?:Creature\s+[-+]?\d+|Item(?:\s+[-+]?\d+\+?)?|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Focus(?:\s+[-+]?\d+)?|Cantrip)(?=\s*,|$)/i)?.[0] ?? "";
+  const creatureType = String(typeRow?.value ?? "").match(/^(?:Creature\s+[-+]?\d+|(?:Item|Weapon|Armor|Shield)(?:\s+[-+]?\d+\+?)?|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Focus(?:\s+[-+]?\d+)?|Cantrip(?:\s+\d+)?)(?=\s*,|$)/i)?.[0] ?? "";
   const traits = chipText(typeRow?.value);
   const bodyRows = displayRows(rows, creatureCard);
   const content = [];
