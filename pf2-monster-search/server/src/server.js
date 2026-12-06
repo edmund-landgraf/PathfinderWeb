@@ -3692,7 +3692,7 @@ async function sendUserMonsterImage(req, res, { cacheControl }) {
     res.status(400).json({ error: 'Invalid userMonsterId' });
     return;
   }
-  if (rejectArtIfLocked(req, res)) return;
+  // Custom-creature art is intentionally public for readers. Uploads remain admin/art-session gated.
   if (art.hidePending(req, 'user-monster', userMonsterId)) {
     res.setHeader('Cache-Control', 'no-store');
     res.status(404).json({ error: 'User monster image not found' });
@@ -3737,7 +3737,7 @@ async function sendUserMonsterImage(req, res, { cacheControl }) {
   }
 }
 
-// User-generated creature art uses the same art-password (or admin) gate as canon art.
+// Custom-creature art reads are public; uploads remain protected by the art/admin gate.
 const userMonsterImageUpload = art.uploadHandler('user-monster');
 app.put('/api/user-monsters/:userMonsterId/image', (req, res) => {
   if (!isArtUploadAllowed(req)) {
