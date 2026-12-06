@@ -16,6 +16,10 @@ const type=option('--type');
 if(type&&!CATALOG_TYPES.includes(type))throw Error('Invalid --type');
 const types=type?[type]:CATALOG_TYPES;
 const output=resolve(option('--out')||join(tmpdir(),fixtureMode||fixtureFile?'pf2-statcard-fixture-audit.json':'pf2-statcard-catalog-audit.json'));
+const capturePath=option('--capture-flagged');
+const captureIds=new Set((option('--capture-ids')||'').split(',').filter(Boolean));
+const captured=[];
+if(captureIds.size&&!capturePath)throw Error('--capture-ids requires --capture-flagged');
 const batch=Number(option('--batch')||200);
 if(!Number.isInteger(batch)||batch<1||batch>1000)throw Error('--batch must be an integer between 1 and 1000');
 const report={scope:fixtureFile?'fixture-file':fixtureMode?'checked-in-fixtures':'canonical PF2 SQL catalog',startedAt:new Date().toISOString(),complete:false,types:{},records:[],errors:[]};
@@ -83,7 +87,12 @@ async function runCatalog(){
         for(const id of part){
           const row=byId.get(id);
           if(!row){add(t,{type:t,id,name:'',issues:[{severity:'failure',code:'missing-detail-record',detail:'ID enumerated but not returned in detail query'}]},stats);continue;}
-          add(t,await auditCatalogRecord(t,row),stats);
+          const result=await auditCatalogRecord(t,row);
+          add(t,result,stats);
+          if(capturePath&&(result.issues.length||captureIds.has(t+':'+id))){
+            const {RawJson,Image,ImageUrl,SourcePurchaseURL,...rest}=row;
+            captured.push({type:t,id,...rest});
+          }
         }
         if(i===0||stats.checked===stats.expected||Math.floor(i/batch)%5===0)console.log(t+': '+stats.checked+'/'+stats.expected+'; '+stats.failed+' failed; '+stats.review+' review');
       }
@@ -99,6 +108,7 @@ finally{
   report.finishedAt=new Date().toISOString();
   report.totals=Object.values(report.types).reduce((a,s)=>({expected:a.expected+s.expected,checked:a.checked+s.checked,passed:a.passed+s.passed,failed:a.failed+s.failed,review:a.review+s.review}),{expected:0,checked:0,passed:0,failed:0,review:0});
   writeFileSync(output,JSON.stringify(report,null,2)+'\n','utf8');
+  if(capturePath){writeFileSync(resolve(capturePath),JSON.stringify(captured,null,2)+'\n','utf8');console.log('Captured '+captured.length+' source rows in '+resolve(capturePath));}
   console.log(JSON.stringify({scope:report.scope,complete:report.complete,totals:report.totals,report:output},null,2));
   process.exitCode=!report.complete||report.errors.length||report.totals.failed?1:report.totals.review?2:0;
 }
