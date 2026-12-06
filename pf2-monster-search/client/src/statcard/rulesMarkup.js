@@ -33,9 +33,10 @@ export function sourceText(record) {
 export function normalizeRulesMarkup(raw) {
   let s=String(raw??'').replace(/\r\n?/g,'\n');
   s=s.replace(/<title\b([^>]*)>([\s\S]*?)<\/title>/gi,(_,attrs,body)=>{
+    const action=body.match(/<actions\b[^>]*\bstring\s*=\s*["']([^"']*)["'][^>]*\/?>/i)?.[1]||'';
     const depth=attrs.match(/\blevel\s*=\s*["'](\d+)["']/i)?.[1]||'1';
     const right=attrs.match(/\bright\s*=\s*["']([^"']+)["']/i)?.[1]||'';
-    return '\n'+(depth==='1'?'#':'##')+' '+cleanStatText(body)+'\n'+decodeHtmlEntities(right)+'\n';
+    return '\n'+(depth==='1'?'#':'##')+' '+cleanStatText(body)+'\n'+(action?decodeHtmlEntities(action)+'\n':'')+decodeHtmlEntities(right)+'\n';
   });
   s=s.replace(/<actions\b[^>]*\bstring\s*=\s*["']([^"']*)["'][^>]*\/?>/gi,(_,value)=>' '+decodeHtmlEntities(value)+' ');
   s=s.replace(/<trait\b[^>]*\blabel\s*=\s*["']([^"']+)["'][^>]*\/?>/gi,(_,label)=>'\n- '+decodeHtmlEntities(label)+'\n');
@@ -76,7 +77,7 @@ export function splitItemSections(raw) {
 const DETAILS=/^(?:Frequency|Trigger|Requirements?|Effect|Cost|Special|Critical Success|Success|Failure|Critical Failure|Saving Throw|Maximum Duration|Onset|Stage \d+(?:\s*\([^)]*\))?|Craft Requirements|Critical Effect)$/i;
 const TIER=/^(?:Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\(|$)/i;
 const SPELL_ALIASES={tradition:'Traditions',bloodline:'Bloodlines',deity:'Deities',domain:'Domains',target:'Targets','spell list':'Spell Lists'};
-const SPELL_EFFECT=/^(?:Willing Living Creature|Undead Creature|Dragon Breath|Tradition Resistance)$/i;
+const SPELL_EFFECT=/^(?:Willing Living Creature|Undead Creature|Dragon Breath|Tradition Resistance|Two Rounds|Three Rounds)$/i;
 const ACTION=/^(?:Activate\b|Activation\b)/i;
 export function parseCardMarkup(raw,headerLabels,{spell=false,feat=false}={}) {
   const fields={},bodyRows=[],traits=[];
@@ -138,7 +139,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false,feat=false}={}) {
         let titleLine=title;
         if(!title){while(i+1<lines.length&&!lines[i+1].trim())i++;if(i+1<lines.length)titleLine=lines[++i].trim();}
         if(feat||spell){
-          const action=titleLine.match(/(?:\]\([^)]*\)|\s)(Single Action to Three Actions|One to Three Actions|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|\[(?:one-action|two-actions?|three-actions?|reaction|free-action)\])\s*$/i);
+          const action=titleLine.match(/(?:\]\([^)]*\)|\s)(Single Action to Three Actions|One to Three Actions|Two Actions to 2 rounds|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|\[(?:one-action|two-actions?|three-actions?|reaction|free-action)\])\s*$/i);
           if(action)cast=action[1];
         }
         continue;
@@ -149,7 +150,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false,feat=false}={}) {
     if(/^(?:---|\*\*\*|___)$/.test(line)){flush();headerOpen=false;continue;}
     if(headerOpen && /^-\s+\S/.test(line)){flush();traits.push(cleanStatText(line.replace(/^-\s+/,'')));continue;}
     if(headerOpen && /^(?:Item|Spell|Focus|Cantrip|Feat)\s*\d*\+?$/i.test(line)){flush();level=line;continue;}
-    if(headerOpen && (spell||feat) && /^(?:Single Action to Three Actions|One to Three Actions|Single Action|One Action|Two Actions?|Three Actions?|Reaction|Free Action|\[(?:one-action|two-actions?|three-actions?|reaction|free-action|one-to-three-actions?)\]|◆{1,3}|◇|↺)$/i.test(line)){flush();cast=line;continue;}
+    if(headerOpen && (spell||feat) && /^(?:Single Action to Three Actions|One to Three Actions|Two Actions to 2 rounds|Single Action|One Action|Two Actions?|Three Actions?|Reaction|Free Action|\[(?:one-action|two-actions?|three-actions?|reaction|free-action|one-to-three-actions?)\]|◆{1,3}|◇|↺)$/i.test(line)){flush();cast=line;continue;}
     const tier=spell&&!headerOpen&&line.match(/^(?:[-*]\s*)?(Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\()\s*(.+)$/i);
     if(tier){flush();pending={label:tier[1],parts:[tier[2]],kind:'item-action-tier'};continue;}
     const bold=line.match(/^(?:[-*]\s*)?\*\*([^*]+)\*\*\s*[:;]?\s*(.*)$/);

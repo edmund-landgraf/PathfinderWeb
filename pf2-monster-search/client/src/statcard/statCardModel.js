@@ -40,7 +40,7 @@ export function stripPf2Links(value) {
 }
 
 export function cleanStatText(value) {
-  return tidyStatValue(stripPf2Links(decodeHtmlEntities(value)).replace(/<\/?[a-z][^>]*>/gi, " ").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1").replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "$1"));
+  return tidyStatValue(stripPf2Links(decodeHtmlEntities(value).replace(/(?<!\w)_\s*(\[[^\]]+\]\([^)]*\))\s*_(?!\w)/g,"$1")).replace(/<\/?[a-z][^>]*>/gi, " ").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1").replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "$1"));
 }
 
 function cleanInline(value) {
