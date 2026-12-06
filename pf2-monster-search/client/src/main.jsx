@@ -3384,7 +3384,12 @@ function MonsterDirectPage({ monsterId, onNavigate }) {
         <MonsterModal
           monster={monster}
           onClose={handleClose}
-          onArtUploaded={(_, imageUrl) => setMonster((prev) => (prev ? { ...prev, ImageUrl: imageUrl } : prev))}
+          onArtUploaded={(_, imageUrl, slots = {}) => setMonster((prev) => (prev ? {
+            ...prev,
+            ImageUrl: imageUrl,
+            ImageUrlOpaque: slots.ImageUrlOpaque ?? prev.ImageUrlOpaque ?? null,
+            ImageUrlTransparent: slots.ImageUrlTransparent ?? prev.ImageUrlTransparent ?? null
+          } : prev))}
         />
       )}
     </div>
@@ -4391,6 +4396,12 @@ function ModalArt({ imageUrl, imageUrls, fallbackUrl = '', alt, fallbackIcon, on
           alt={alt}
           title="Double-click to view full size"
           onError={() => {
+            const nextIndex = slides.findIndex((slide, slideIndex) => slideIndex !== index && slide && slide !== src);
+            if (nextIndex >= 0) {
+              setIndex(nextIndex);
+              setSrc(slides[nextIndex]);
+              return;
+            }
             if (fallbackUrl && src !== fallbackUrl) {
               setSrc(fallbackUrl);
               return;
