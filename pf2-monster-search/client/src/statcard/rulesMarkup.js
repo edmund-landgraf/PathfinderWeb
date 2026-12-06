@@ -37,6 +37,7 @@ export function normalizeRulesMarkup(raw) {
     const right=attrs.match(/\bright\s*=\s*["']([^"']+)["']/i)?.[1]||'';
     return '\n'+(depth==='1'?'#':'##')+' '+cleanStatText(body)+'\n'+decodeHtmlEntities(right)+'\n';
   });
+  s=s.replace(/<actions\b[^>]*\bstring\s*=\s*["']([^"']*)["'][^>]*\/?>/gi,(_,value)=>' '+decodeHtmlEntities(value)+' ');
   s=s.replace(/<trait\b[^>]*\blabel\s*=\s*["']([^"']+)["'][^>]*\/?>/gi,(_,label)=>'\n- '+decodeHtmlEntities(label)+'\n');
   s=s.replace(/<\/?(?:traits|column|row)\b[^>]*>/gi,'\n');
   // Convert the supported HTML action spans and paragraph/strong markup.
@@ -45,7 +46,7 @@ export function normalizeRulesMarkup(raw) {
 }
 export function splitItemSections(raw) {
   const lines=normalizeRulesMarkup(raw).split('\n');
-  const result=[{name:'',level:'',lines:[]}];
+  const result=[{name:'',level:'',kind:'Item',lines:[]}];
   let section=result[0];
   for(let i=0;i<lines.length;i++){
     const line=lines[i].trim();
@@ -56,16 +57,18 @@ export function splitItemSections(raw) {
       while(next<lines.length&&!lines[next].trim())next++;
       if(!title&&next<lines.length){title=lines[next].trim();next++;}
       while(next<lines.length&&!lines[next].trim())next++;
-      const same=cleanStatText(title).match(/^(.*?)\s+Item\s+(\d+\+?)$/i);
-      const level=same?.[2]||lines[next]?.trim().match(/^Item\s+(\d+\+?)$/i)?.[1]||'';
+      const same=cleanStatText(title).match(/^(.*?)\s+(Item|Weapon|Armor|Shield)\s+(\d+\+?)$/i);
+      const separate=lines[next]?.trim().match(/^(Item|Weapon|Armor|Shield)\s+(\d+\+?)$/i);
+      const level=same?.[3]||separate?.[2]||'';
+      const kind=same?.[2]||separate?.[1]||'Item';
       if(heading[1]==='#'||level){
         if(heading[1]==='##'){section={name:'',level:'',lines:[]};result.push(section);}
-        section.name=same?.[1]||cleanStatText(title);section.level=level;
+        section.name=same?.[1]||cleanStatText(title);section.level=level;section.kind=kind;
         i=level&&!same?next:next-1;continue;
       }
     }
-    const lv=line.match(/^Item\s+(\d+\+?)$/i);
-    if(lv){section.level=lv[1];continue;}
+    const lv=line.match(/^(Item|Weapon|Armor|Shield)\s+(\d+\+?)$/i);
+    if(lv){section.level=lv[2];section.kind=lv[1];continue;}
     section.lines.push(lines[i]);
   }
   return result.map(s=>({...s,raw:s.lines.join('\n')}));
@@ -79,7 +82,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
   let pending=null,headerOpen=true,cast='',source='',level='';
   function flush(){
     if(!pending)return;
-    const value=cleanStatText(pending.parts.join(' ').replace(/;\s*$/,''));
+    const value=cleanStatText(pending.parts.join(' ').replace(/;\s*$/,'')).replace(/(\d)-\s+(?=foot\b|feet\b)/gi,'$1-');
     const key=pending.label.toLowerCase();
     if(value){
       if(key==='traits')traits.push(value);
@@ -98,12 +101,13 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
   text=text.replace(/\*\*([^*\n]+)\*\*/g,(whole,label,offset,str)=>{
     const key=label.trim().replace(/:$/,'').toLowerCase();
     const known=header.has(key)||DETAILS.test(label)||ACTION.test(label)||/^heightened\b/i.test(label)||(!spell&&/^(?:cantrips?|\d+(?:st|nd|rd|th))$/i.test(key));
-    return known&&offset>0&&str[offset-1]!=='\n'?'\n'+whole:whole;
+    const prefix=str.slice(str.lastIndexOf('\n',offset-1)+1,offset);
+    return known&&offset>0&&prefix.trim()&&!/^\s*[-*]\s*$/.test(prefix)?'\n'+whole:whole;
   });
   const lines=text.split('\n');
   for(let i=0;i<lines.length;i++){
     const line=lines[i].trim();
-    if(!line){flush();continue;}
+    if(!line){if(!pending||pending.parts.some(p=>p.trim()))flush();continue;}
     if(/^#{1,6}(?:\s|$)/.test(line)){
       flush();
       const title=line.replace(/^#+\s*/,'');
@@ -135,6 +139,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
         pending={label,parts:[bold[2]],kind};continue;
       }
     }
+    if(/^[-*]$/.test(line))continue;
     if(!pending)pending={label:'',parts:[],kind:'item-prose'};
     pending.parts.push(line);
   }
