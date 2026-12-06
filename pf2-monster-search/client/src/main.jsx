@@ -3472,8 +3472,8 @@ function RulesStatCardPage({ recordId, apiPath, buildCard, buildAon, missingLabe
         let artFile = null;
         let imageType = '';
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) {
               imageType = blob.type || '';
@@ -3550,8 +3550,8 @@ function EquipmentCard2Page({ equipmentId }) {
         const imageUrl = String(item.ImageUrl || '').replace('/image/thumb', '/image');
         let artFile = null;
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) artFile = new File([blob], 'item-art', { type: blob.type || 'image/png' });
           }
@@ -3603,8 +3603,8 @@ function MonsterCard2Page({ monsterId }) {
         const imageUrl = getMonsterImageUrl(monster, 'full');
         let artFile = null;
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) artFile = new File([blob], 'creature-art', { type: blob.type || 'image/png' });
           }
@@ -5117,8 +5117,8 @@ function EquipmentDirectPage({ equipmentId, onNavigate }) {
         const imageUrl = String(item.ImageUrl || '').replace('/image/thumb', '/image');
         let artFile = null;
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) artFile = new File([blob], 'item-art', { type: blob.type || 'image/png' });
           }
