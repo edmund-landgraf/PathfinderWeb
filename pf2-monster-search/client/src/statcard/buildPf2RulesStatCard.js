@@ -69,11 +69,12 @@ export function spellModel(spell) {
   const f=markup.fields;
   addRow(rows,'Traditions',f.traditions||structuredField(spell,'Traditions','Tradition'));
   const rawCast=f.cast||'';
-  const isComponents=/^(?:material|somatic|verbal|focus)(?:\s*,\s*(?:material|somatic|verbal|focus))*$/i.test(rawCast);
-  let cast=(isComponents?'':rawCast)||markup.cast||field(spell,'Actions');
+  const isComponents=/^(?:material|somatic|verbal|focus)(?:(?:\s*,\s*(?:(?:or|and)\s+)?|\s+(?:or|and)\s+)(?:material|somatic|verbal|focus))*$/i.test(rawCast);
+  const noComponents=v=>/^\(?\s*(?:none(?: printed)?|not printed)\s*\)?$/i.test(v);
+  let cast=(isComponents||noComponents(rawCast)?'':rawCast)||markup.cast||field(spell,'Actions');
   cast=cast.replace(/^(?:Single|One) Action to Three Actions?\b/i,'One to Three Actions');
   const components=(isComponents?rawCast:f.components)||field(spell,'Components');
-  if(components&&!cast.toLowerCase().includes(components.toLowerCase()))cast=[cast,'('+components+')'].filter(Boolean).join(' ');
+  if(components&&!noComponents(components)&&!cast.toLowerCase().includes(components.toLowerCase()))cast=[cast,'('+components+')'].filter(Boolean).join(' ');
   addRow(rows,'Cast',cast);
   addRow(rows,'Trigger',f.trigger||field(spell,'TriggerText'));
   addRow(rows,'Requirements',f.requirements||field(spell,'Requirements'));

@@ -45,6 +45,32 @@ export function normalizeRulesMarkup(raw) {
   if(/<(?:p|div|span|strong|b|tooltip|br|hr|li)\b/i.test(s))s=htmlStatBlockToText(s);
   return s.trim();
 }
+// The latest imports can have no RawMD but retain full flattened RawText/RawHtml.
+export function equipmentSource(record) {
+  for(const key of ['RawMD','rawMD','RawHtml','RawText','Description','Summary']){
+    const raw=record?.[key];
+    if(typeof raw!=='string'||!raw.trim())continue;
+    if(key==='RawMD'||key==='rawMD')return {raw,key};
+    // Normalize the explicit separator and headings lost by flattened imports.
+    let text=normalizeRulesMarkup(raw);
+  // Flattened lists can place a bullet immediately before the next bold label.
+  // Move the actual bullet to its own row rather than orphaning it on the prior effect.
+  text=text.replace(/[ \t]+([-*])\s+(?=\*\*[^*\n]+\*\*)/g,'\n$1 ');
+    const name=String(record.Name??'').trim();
+    // When original variant headings lack levels, retain them as family tiers;
+    // do not invent a level or select a tier solely from the parent's level.
+    const escape=v=>v.replace(/[.*+?^$(){}|[\]\\]/g,c=>'\\'+c);
+    if(name){
+      const base=name.replace(/\s+\([^)]*\)$/,'');
+      const variant=new RegExp('[ \\t]{2,}('+escape(base)+'\\s*\\([^\\n()]+\\))\\s+(?=\\*\\*Source\\*\\*)','gi');
+      text=text.replace(variant,'\n\n## $1\n\n');
+    }
+    text=text.replace(/[ \t]+---[ \t]+/g,'\n\n---\n\n');
+    text=text.replace(/^(\[[^\]\n]+\]\([^)\n]+\))[ \t]+(?:May contain spoilers from .*?[ \t]{2,})?(?=\*\*Source\*\*)/i,'# $1\n\n');
+    return {raw:text,key};
+  }
+  return {raw:'',key:''};
+}
 export function splitItemSections(raw) {
   const lines=normalizeRulesMarkup(raw).split('\n');
   const result=[{name:'',level:'',kind:'Item',lines:[]}];
@@ -62,7 +88,7 @@ export function splitItemSections(raw) {
       const separate=lines[next]?.trim().match(/^(Item|Weapon|Armor|Shield)\s+(\d+\+?)$/i);
       const level=same?.[3]||separate?.[2]||'';
       const kind=same?.[2]||separate?.[1]||'Item';
-      if(heading[1]==='#'||level){
+      if(heading[1]==='#'||level||(heading[1]==='##'&&/^.+\s+\([^)]*\)$/.test(cleanStatText(title)))){
         if(heading[1]==='##'){section={name:'',level:'',lines:[]};result.push(section);}
         section.name=same?.[1]||cleanStatText(title);section.level=level;section.kind=kind;
         i=level&&!same?next:next-1;continue;
@@ -74,7 +100,7 @@ export function splitItemSections(raw) {
   }
   return result.map(s=>({...s,raw:s.lines.join('\n')}));
 }
-const DETAILS=/^(?:Frequency|Trigger|Requirements?|Effect|Cost|Special|Critical Success|Success|Failure|Critical Failure|Saving Throw|Maximum Duration|Onset|Stage \d+(?:\s*\([^)]*\))?|Craft Requirements|Critical Effect)$/i;
+const DETAILS=/^(?:Frequency|Trigger|Requirements?|Effect|Cost|Special|Critical Success|Success|Failure|Critical Failure|Saving Throw|Maximum Duration|Onset|Stage \d+(?:\s*\([^)]*\))?|Craft Requirements|Critical Effect|Benefit|Drawback|Destruction)$/i;
 const TIER=/^(?:Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\(|$)/i;
 const SPELL_ALIASES={tradition:'Traditions',bloodline:'Bloodlines',deity:'Deities',domain:'Domains',target:'Targets','spell list':'Spell Lists'};
 const SPELL_EFFECT=/^(?:Willing Living Creature|Undead Creature|Dragon Breath|Tradition Resistance|Two Rounds|Three Rounds)$/i;
@@ -88,6 +114,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false,feat=false}={}) {
     let value=cleanStatText(pending.parts.join(' ').replace(/;\s*$/,'')).replace(/(\d)-\s+(?=foot\b|feet\b)/gi,'$1-');
     if(spell)value=value.replace(/([a-z)])\.(?=[A-Z]|\d+\s)/g,'$1. ').replace(/\bSingle Action(?=jaws\b)/gi,'Single Action ');
     const key=pending.label.toLowerCase();
+    if(!value&&pending.kind==='item-activation')bodyRows.push({label:pending.label,value:'',kind:'item-section'});
     if(value){
       if(key==='traits')traits.push(value);
       else if(key==='source'){if(!source)source=value;}

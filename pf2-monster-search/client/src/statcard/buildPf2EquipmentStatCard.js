@@ -1,6 +1,6 @@
 import { cleanStatText, statCardRowsFromModel } from './statCardModel.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
-import { field, traitList, sourceText, splitItemSections, parseCardMarkup, addRow } from './rulesMarkup.js';
+import { field, traitList, sourceText, splitItemSections, parseCardMarkup, addRow, equipmentSource } from './rulesMarkup.js';
 
 const ITEM_FIELDS=['Item','Traits','Price','Bulk','Usage','Hands','Damage','AC','Hardness','HP','BT','Broken Threshold','Capacity','Base Item','Base Shield','Base Weapon','Base Armor','Weapon Category','Weapon Group','Armor Category','Armor Group','Ammunition','Range','Reload','Check Penalty','Speed Penalty','Strength','Dex Cap','Damage Type','Category','Group','Type','Source','AC Bonus','HP (BT)','Base Material','Favored Weapon'];
 export function parseItemMarkup(raw) {return parseCardMarkup(raw,ITEM_FIELDS);}
@@ -18,7 +18,8 @@ function copperPrice(value) {
 const nameKey=v=>cleanStatText(v).toLowerCase().replace(/\s+/g,' ').trim();
 export function equipmentModel(item) {
   const name=field(item,'Name')||'Item';
-  const sections=splitItemSections(item?.RawMD??item?.rawMD??item?.Description??item?.Summary);
+  const input=equipmentSource(item);
+  const sections=splitItemSections(input.raw);
   const root=sections[0];
   const parent=parseItemMarkup(root.raw);
   const structuredLevel=field(item,'Level');
@@ -95,7 +96,7 @@ export function equipmentModel(item) {
     for(const [key,value] of Object.entries(parsed.fields))if(!['item','traits','source'].includes(key))addRow(rows,key.replace(/\b\w/g,c=>c.toUpperCase()),value,'item-detail');
     rows.push(...parsed.bodyRows);
   }
-  return {name,creature:levelLabel,traits,rows,source:variant?.source||parent.source||sourceText(item)};
+  return {name,creature:levelLabel,traits,rows,source:variant?.source||parent.source||sourceText(item),sourceField:input.key};
 }
 export async function buildPf2EquipmentStatCardSvg(item,artFile) {
   const model=equipmentModel(item);

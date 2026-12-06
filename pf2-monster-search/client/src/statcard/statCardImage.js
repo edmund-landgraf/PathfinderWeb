@@ -58,7 +58,7 @@ async function embeddedImage(file) {
 function chipText(value) {
   const seen = new Set();
   return String(value ?? "")
-    .replace(/^(?:(?:Creature|Item|Weapon|Armor|Shield|Feat|Spell|Focus)\s+[-+]?\d+\+?|Cantrip(?:\s+\d+)?|Item|Weapon|Armor|Shield|Feat|Spell|Focus)(?=\s*,|$)\s*,?\s*/i, "")
+    .replace(/^(?:Creature\s+\(level unknown\)|(?:Creature|Item|Weapon|Armor|Shield|Feat|Spell|Focus)\s+[-+]?\d+\+?|Cantrip(?:\s+\d+)?|Item|Weapon|Armor|Shield|Feat|Spell|Focus)(?=\s*,|$)\s*,?\s*/i, "")
     .split(/,\s*/)
     .map((part) => part.trim())
     .filter((part) => {
@@ -299,7 +299,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
   const typeRow = rows.find((row) => row.label === "Type");
-  const creatureType = String(typeRow?.value ?? "").match(/^(?:Creature\s+[-+]?\d+|(?:Item|Weapon|Armor|Shield)(?:\s+[-+]?\d+\+?)?|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Focus(?:\s+[-+]?\d+)?|Cantrip(?:\s+\d+)?)(?=\s*,|$)/i)?.[0] ?? "";
+  const creatureType = String(typeRow?.value ?? "").match(/^(?:Creature(?:\s+[-+]?\d+|\s+\(level unknown\))|(?:Item|Weapon|Armor|Shield)(?:\s+[-+]?\d+\+?)?|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Focus(?:\s+[-+]?\d+)?|Cantrip(?:\s+\d+)?)(?=\s*,|$)/i)?.[0] ?? "";
   const traits = chipText(typeRow?.value);
   const bodyRows = displayRows(rows, creatureCard);
   const content = [];
