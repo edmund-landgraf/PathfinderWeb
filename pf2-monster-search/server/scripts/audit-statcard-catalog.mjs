@@ -70,7 +70,9 @@ async function runCatalog(){
       const s=specs[t],q=s.alias+'.'+s.id;
       // Discover supported GameSystem column before referring to it.
       const hasSystem=(await pool.request().query("SELECT COL_LENGTH(N'pf2."+s.table+"',N'GameSystem') AS len")).recordset[0].len!=null;
-      const filter=hasSystem?s.alias+".GameSystem = N'PF2'":t==='monster'?"(sb.Name IS NULL OR (sb.Name NOT LIKE N'%Starfinder%' AND sb.Name NOT LIKE N'%Alien Core%'))":"1=1";
+      const systemFilter=hasSystem?s.alias+".GameSystem = N'PF2'":t==='monster'?"(sb.Name IS NULL OR (sb.Name NOT LIKE N'%Starfinder%' AND sb.Name NOT LIKE N'%Alien Core%'))":"1=1";
+      // A Cosmic Birthday is explicitly a Starfinder 2e playtest source, even when imported as PF2.
+      const filter=t==='monster'?'('+systemFilter+") AND (sb.Name IS NULL OR sb.Name <> N'A Cosmic Birthday')":systemFilter;
       const from=' FROM pf2.'+s.table+' '+s.alias+' '+s.joins;
       const where=' WHERE '+filter;
       // Freeze membership by enumerating all actual IDs, not assumed contiguous ranges.
