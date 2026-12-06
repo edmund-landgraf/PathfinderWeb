@@ -1,5 +1,7 @@
+import { decodeHtmlEntities } from './statcard/pf2eActionIcons.js';
+
 function normalizeRawMD(rawMD) {
-  return String(rawMD || '').replace(/\r\n/g, '\n').trim();
+  return String(rawMD || '').replace(/\r\n?/g, '\n').trim();
 }
 
 export function looksLikeHtmlStatBlock(rawMD) {
@@ -17,14 +19,12 @@ export function htmlStatBlockToText(rawMD) {
   html = html.replace(/<span\b[^>]*\bfree-action[^>]*>\s*<\/span>/gi, ' ◇ ');
   html = html.replace(/<br\s*\/?>/gi, '\n');
   html = html.replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n\n');
-  html = html.replace(/<strong>/gi, '**').replace(/<\/strong>/gi, '**');
+  html = html.replace(/<hr\b[^>]*>/gi, '\n\n---\n\n');
+  html = html.replace(/<(?:strong|b)\b[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, (_, text) => '**' + text.trim() + '**' + (/\s$/.test(text) ? ' ' : ''));
+  html = html.replace(/<(?:em|i)\b[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, (_, text) => '*' + text.trim() + '*');
+  html = html.replace(/<li\b[^>]*>/gi, '- ');
   html = html.replace(/<[^>]+>/g, '');
-  html = html
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&#39;/g, "'");
+  html = decodeHtmlEntities(html);
   return html
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -173,4 +173,30 @@ export function extractMarkdownRemainderFeatsEquipSpells(rawMD) {
   const { description, remainder } = splitFeatsEquipSpellsMarkdown(rawMD);
   if (!description) return normalizeRawMD(rawMD);
   return remainder;
+}
+
+// Keep the flavor section separate without guessing at rule text from punctuation.
+export function splitCreatureCardMarkdown(rawMD) {
+  const text = normalizeRawMD(rawMD);
+  if (looksLikeHtmlStatBlock(text)) return { description: '', rules: htmlStatBlockToText(text) };
+  const lines = text.split('\n');
+  const rules = [];
+  const description = [];
+  let inDescription = false;
+  let explicit = false;
+  for (const line of lines) {
+    if (/^\s*#{1,6}\s+(?:Description|Lore)\s*$/i.test(line)) {
+      inDescription = true;
+      explicit = true;
+      continue;
+    }
+    if (inDescription && /^\s*#{1,6}\s+/.test(line)) inDescription = false;
+    if (inDescription) description.push(line);
+    else rules.push(line);
+  }
+  if (explicit) return {description:description.join('\n').trim(), rules:rules.join('\n').trim()};
+  const lead = extractMarkdownDescriptionMonster(text);
+  // A headerless/custom stat block is never flavor text.
+  const hasRules = /^\s*(?:\*\*(?:Perception|Languages|Skills|AC|HP|Fort|Ref|Will|Str|Dex|Con|Int|Wis|Cha|Speed|Melee|Ranged|Items|Source|Traits|[\w ]+ Spells)\*?\*?|(?:Creature|NPC|Hazard)\s+[-−]?\d+)/im;
+  return { description: lead && !hasRules.test(lead) ? lead : '', rules: text };
 }

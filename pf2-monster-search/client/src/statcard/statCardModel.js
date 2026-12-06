@@ -5,7 +5,7 @@ const SAVE_LABELS = new Set(["Fort", "Ref", "Will"]);
 const FIELD_LABELS = new Set([
   "Perception", "Languages", "Skills", "Str", "Dex", "Con", "Int", "Wis", "Cha",
   "AC", "Fort", "Ref", "Will", "HP", "Immunities", "Weaknesses", "Resistances",
-  "Speed", "Melee", "Ranged", "Items", "Spells",
+  "Speed", "Melee", "Ranged", "Items", "Spells", "Rituals",
 ]);
 
 function isFieldLabel(label) {
@@ -51,7 +51,7 @@ function titleCase(value) {
 }
 
 function signed(value) {
-  if (value == null || value === "") return "";
+  if (value == null || typeof value === "boolean" || String(value).trim() === "") return "";
   const number = Number(value);
   return Number.isFinite(number) ? (number >= 0 ? `+${number}` : String(number)) : tidyStatValue(value);
 }
@@ -231,7 +231,15 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
   for (let index = start.index + (hasHeading ? 1 : 0); index < lines.length; index += 1) {
     const line = lines[index];
     if (index === start.levelLine) continue;
-    if (index > start.index + 1 && /^#{1,3}\s+/.test(line)) break;
+    if (index > start.index && /^\s*#{1,6}\s+(?:Description|Lore|Recall Knowledge)\b/i.test(line)) break;
+    if (index > start.index && /^#{1,3}\s+/.test(line) && LEVEL_ON_HEADING.test(line)) break;
+    const abilityHeading = line.match(/^#{2,6}\s+(.+)$/);
+    if (abilityHeading) {
+      flush();
+      beforeSource = false;
+      pending = {label:cleanInline(abilityHeading[1]), value:"", kind:"passive"};
+      continue;
+    }
     if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
       flush();
       continue;
@@ -258,6 +266,11 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
         const canonical = [...FIELD_LABELS].find((field) => field.toLowerCase() === segment.label.replace(/:$/, "").toLowerCase());
         const label = canonical || segment.label.replace(/:$/, "");
         const value = segment.value;
+        if (/^Traits$/i.test(label)) {
+          flush();
+          traits.push(...value.split(/[,;]/).map(part => titleCase(part.trim())).filter(Boolean));
+          continue;
+        }
         if (/^Source$/i.test(label)) {
           flush();
           source = value;
@@ -271,12 +284,16 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
         }
         // Keep subordinate labels and inline emphasis attached to their owner.
         if (pending && (/^(Trigger|Requirements?|Frequency|Effect|Critical Success|Success|Failure|Critical Failure|Special|Cost)$/i.test(label) ||
-            (segment !== segments[0] && !isFieldLabel(label)))) {
+            (segment !== segments[0] && !isFieldLabel(label)) ||
+            (/\bSpells$|^Rituals$/i.test(pending.label) && /^(?:\d+(?:st|nd|rd|th)|Cantrips?|Constant|At Will)\b/i.test(label)))) {
           pending.value += `${pending.value ? " " : ""}**${label}**${value ? " " + value : ""}`;
           continue;
         }
         flush();
-        pending = { label, value, kind: isFieldLabel(label) ? "field" : actionKind(normalizePf2eActionTokens(value)) };
+        const actionInLabel = label.match(/\s+(\[(?:one-action|two-actions?|three-actions?|free-action|reaction|one-to-three-actions?)\]|◆{1,3}|◇|↻|↺|Single Action|Two Actions|Three Actions|Free Action|Reaction)$/i);
+        const actualLabel = actionInLabel ? label.slice(0, actionInLabel.index).trim() : label;
+        const actualValue = actionInLabel ? (actionInLabel[1] + " " + value).trim() : value;
+        pending = { label: actualLabel, value: actualValue, kind: isFieldLabel(actualLabel) ? "field" : actionKind(normalizePf2eActionTokens(actualValue)) };
       }
       continue;
     }

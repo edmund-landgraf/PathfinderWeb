@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { card1Model, spellRankLines } from './statcard/card1Model.js';
 import ReactMarkdown from 'react-markdown';
 import SwaggerUI from 'swagger-ui-react';
 import { Search, RotateCcw, ExternalLink, Image as ImageIcon, BookOpen, Award, Package, UserRound, Settings, Plus, Clipboard, Link as LinkIcon } from 'lucide-react';
@@ -3417,347 +3419,21 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
-function buildHtmlLine(label, value) {
-  const displayValue = value === null || value === undefined || value === '' ? '-' : value;
-  return `<div><strong>${escapeHtml(label)}</strong> ${escapeHtml(displayValue)}</div>`;
-}
-
-const experimentalStandardRuleLabels = [
-  'Source',
-  'Perception',
-  'Languages',
-  'Skills',
-  'Str',
-  'Dex',
-  'Con',
-  'Int',
-  'Wis',
-  'Cha',
-  'AC',
-  'Fort',
-  'Ref',
-  'Will',
-  'HP',
-  'Immunities',
-  'Resistances',
-  'Weaknesses',
-  'Speed',
-  'Melee',
-  'Ranged',
-  'Divine Innate Spells',
-  'Primal Innate Spells',
-  'Occult Innate Spells',
-  'Arcane Innate Spells',
-  'Divine Prepared Spells',
-  'Primal Prepared Spells',
-  'Occult Prepared Spells',
-  'Arcane Prepared Spells',
-  'Divine Spontaneous Spells',
-  'Primal Spontaneous Spells',
-  'Occult Spontaneous Spells',
-  'Arcane Spontaneous Spells',
-  'Rituals'
-];
-
-function normalizeMarkdownLabel(line) {
-  return line
-    .replace(/^[-*]\s+/, '')
-    .replace(/^\*\*/, '')
-    .replace(/\*\*/g, '')
-    .trim();
-}
-
-function getMarkdownRuleLabel(line) {
-  const normalized = normalizeMarkdownLabel(line);
-  const match = normalized.match(/^([A-Za-z][A-Za-z\s]+?)(?:\s|:|$)/);
-  return match?.[1]?.trim() || '';
-}
-
-function isExperimentalStandardRuleLine(line) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed === '---' || trimmed.startsWith('#') || trimmed.startsWith('![')) return true;
-  const normalized = normalizeMarkdownLabel(trimmed).toLowerCase();
-  return experimentalStandardRuleLabels.some((standardLabel) => (
-    normalized === standardLabel.toLowerCase() ||
-    normalized.startsWith(`${standardLabel.toLowerCase()} `) ||
-    normalized.startsWith(`${standardLabel.toLowerCase()}:`)
-  ));
-}
-
-function splitExperimentalMonsterRules(rawMD) {
-  const statBlock = extractMarkdownRemainderMonster(rawMD);
-  if (!statBlock) return { standard: '', special: '' };
-
-  const standardLines = [];
-  const specialLines = [];
-  let target = standardLines;
-
-  for (const line of statBlock.split('\n')) {
-    const trimmed = line.trim();
-    if (isExperimentalStandardRuleLine(line)) {
-      target = standardLines;
-      if (trimmed && trimmed !== '---' && !trimmed.startsWith('#') && !trimmed.startsWith('![')) {
-        standardLines.push(line);
-      }
-      continue;
-    }
-
-    target = specialLines;
-    target.push(line);
-  }
-
-  return {
-    standard: standardLines.join('\n').trim(),
-    special: specialLines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
-  };
-}
-
-const experimentalFrontCoreLabels = new Set([
-  'source',
-  'perception',
-  'languages',
-  'skills',
-  'str',
-  'dex',
-  'con',
-  'int',
-  'wis',
-  'cha',
-  'ac',
-  'fort',
-  'ref',
-  'will',
-  'hp',
-  'immunities',
-  'resistances',
-  'weaknesses',
-  'speed'
-]);
-
-function getExperimentalFrontExtraMarkdown(standardMarkdown) {
-  return String(standardMarkdown || '')
-    .split('\n')
-    .filter((line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return true;
-      const label = getMarkdownRuleLabel(trimmed).toLowerCase();
-      return !experimentalFrontCoreLabels.has(label);
-    })
-    .join('\n')
-    .trim();
-}
-
-function stripMarkdownFormatting(value) {
-  return String(value || '')
-    .replace(/!\[[^\]]*]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-    .replace(/[*_`#>]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function getExperimentalAbilityTitle(line) {
-  const trimmed = line.trim();
-  const heading = trimmed.match(/^#{2,4}\s+(.+)$/);
-  if (heading) return { title: heading[1].trim(), remainder: '' };
-
-  const boldLead = trimmed.match(/^\*\*([^*]+)\*\*\s*(.*)$/);
-  if (boldLead && !isExperimentalCoreRuleLine(trimmed)) {
-    const label = boldLead[1].trim().toLowerCase();
-    if ([
-      'requirements',
-      'requirement',
-      'trigger',
-      'effect',
-      'damage',
-      'critical success',
-      'success',
-      'failure',
-      'critical failure'
-    ].includes(label)) {
-      return null;
-    }
-
-    return { title: boldLead[1].trim(), remainder: boldLead[2].trim() };
-  }
-
-  return null;
-}
-
-function isExperimentalCoreRuleLine(line) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed === '---' || trimmed.startsWith('#') || trimmed.startsWith('![')) return true;
-  const normalized = normalizeMarkdownLabel(trimmed).toLowerCase();
-  return [...experimentalFrontCoreLabels].some((label) => (
-    normalized === label ||
-    normalized.startsWith(`${label} `) ||
-    normalized.startsWith(`${label}:`)
-  ));
-}
-
-function getExperimentalAbilities(rawMD) {
-  const statBlock = extractMarkdownRemainderMonster(rawMD);
-  if (!statBlock) return [];
-
-  const abilities = [];
-  let current = null;
-
-  function pushCurrent() {
-    if (!current) return;
-    const body = current.lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-    if (current.title || body) abilities.push({ ...current, body });
-    current = null;
-  }
-
-  for (const line of statBlock.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed && !current) continue;
-
-    const headingMatch = trimmed.match(/^#{2,4}\s+(.+)$/);
-    if (headingMatch) {
-      pushCurrent();
-      current = { title: headingMatch[1].trim(), lines: [] };
-      continue;
-    }
-
-    const titleMatch = getExperimentalAbilityTitle(line);
-    if (titleMatch) {
-      pushCurrent();
-      current = { title: titleMatch.title, lines: [] };
-      if (titleMatch.remainder) current.lines.push(titleMatch.remainder);
-      continue;
-    }
-
-    if (!current) {
-      if (isExperimentalCoreRuleLine(line)) continue;
-      current = { title: 'Special', lines: [] };
-    }
-
-    if (trimmed || current.lines.length) current.lines.push(line);
-  }
-
-  pushCurrent();
-  return abilities.filter((ability) => ability.body || ability.title !== 'Special');
-}
-
-function compactRulesMarkdown(markdown) {
-  return String(markdown || '')
-    .replace(/\*\*Three Actions\*\*/gi, '**◆◆◆**')
-    .replace(/\*\*Two Actions\*\*/gi, '**◆◆**')
-    .replace(/\*\*(?:Single|One) Action\*\*/gi, '**◆**')
-    .replace(/\*\*Reaction\*\*/gi, '**↺**')
-    .replace(/\*\*Free Action\*\*/gi, '**◇**')
-    .replace(/�/g, '◆')
-    .trim();
-}
-
-function getExperimentalActionBadges(ability) {
-  const text = stripMarkdownFormatting(`${ability.title}\n${ability.body}`).toLowerCase();
-  const badges = [];
-
-  if (/three actions?/.test(text)) badges.push({ symbol: '◆◆◆', label: 'Three actions' });
-  else if (/two actions?/.test(text)) badges.push({ symbol: '◆◆', label: 'Two actions' });
-  else if (/(single|one) action/.test(text)) badges.push({ symbol: '◆', label: 'One action' });
-
-  if (/\breaction\b|reactive strike/.test(text)) badges.push({ symbol: '↺', label: 'Reaction' });
-  if (/free action/.test(text)) badges.push({ symbol: '◇', label: 'Free action' });
-  if (/\bmelee\b|\branged\b|\bstrike\b|damage\b/.test(text)) badges.push({ symbol: '⚔', label: 'Strike or damage' });
-  if (/\btrigger\b/.test(text)) badges.push({ symbol: '!', label: 'Trigger' });
-
-  return badges;
-}
-
 function buildMonsterCardHtml(monster, options) {
-  const rawMD = getCaseInsensitiveField(monster, 'RawMD') ?? '';
-  const cardMarkdown = monsterCardMarkdown(rawMD);
-  const description = cardMarkdown.descriptionMD;
-  const statBlock = cardMarkdown.statBlockMD;
-  const experimentalRules = splitExperimentalMonsterRules(rawMD);
   const imageUrl = getMonsterImageUrl(monster, 'full');
-  const showImage = options.mode === 'full' || options.mode === 'image';
-  const showStats = options.mode === 'full' || options.mode === 'statblock';
-  const showDescription = options.mode === 'full' || options.mode === 'description';
-  const showExperimental = options.mode === 'experimental';
-  const palette = options.style === 'light'
-    ? { bg: '#fbf7f1', fg: '#251a14', accent: '#6f3d1d', panel: '#fffaf3', line: '#d9c7b4' }
-    : options.style === 'plain'
-      ? { bg: '#ffffff', fg: '#171717', accent: '#171717', panel: '#ffffff', line: '#d5d5d5' }
-      : { bg: '#17120f', fg: '#f4efe8', accent: '#f5d2aa', panel: '#211815', line: '#4b3a31' };
-  const imageMarkup = showImage && imageUrl
-    ? `<img src="${escapeHtml(new URL(imageUrl, window.location.origin).href)}" alt="${escapeHtml(monster.Name)}" />`
-    : '';
-  const statsMarkup = showStats
-    ? `<section class="stats">
-      ${buildHtmlLine('Level', monster.Level)}
-      ${buildHtmlLine('Rarity', monster.Rarity)}
-      ${buildHtmlLine('Size', monster.Size)}
-      ${buildHtmlLine('Alignment', monster.Alignment)}
-      ${buildHtmlLine('HP', monster.HP)}
-      ${buildHtmlLine('AC', monster.AC)}
-      ${buildHtmlLine('Fortitude', monster.Fortitude)}
-      ${buildHtmlLine('Reflex', monster.Reflex)}
-      ${buildHtmlLine('Will', monster.Will)}
-      ${buildHtmlLine('Perception', monster.Perception)}
-      ${buildHtmlLine('Speed', monster.Speed)}
-      ${buildHtmlLine('Skills', monster.Skills)}
-      ${buildHtmlLine('Languages', monster.Languages)}
-    </section>`
-    : '';
-  const descriptionMarkup = showDescription && description
-    ? `<section class="description"><p>${escapeHtml(description).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br />')}</p></section>`
-    : '';
-  const statBlockMarkup = showStats && statBlock
-    ? `<section class="rule-text"><pre>${escapeHtml(statBlock)}</pre></section>`
-    : '';
-  const experimentalFrontExtra = getExperimentalFrontExtraMarkdown(experimentalRules.standard);
-  const experimentalMarkup = showExperimental
-    ? `<section class="experimental">
-        <div>
-          <h2>Front</h2>
-          <pre>${escapeHtml(experimentalFrontExtra || experimentalRules.standard || 'No standard lines found.')}</pre>
-        </div>
-        <div>
-          <h2>Back</h2>
-          <pre>${escapeHtml(experimentalRules.special || 'No special lines found.')}</pre>
-        </div>
-      </section>`
-    : '';
-
-  return `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(monster.Name || 'Creature card')}</title>
-  <style>
-    body { margin: 0; padding: 24px; background: ${palette.bg}; color: ${palette.fg}; font-family: Georgia, serif; }
-    .card { max-width: 780px; border: 1px solid ${palette.line}; background: ${palette.panel}; border-radius: 12px; padding: 22px; }
-    h1 { margin: 0; color: ${palette.accent}; font-size: 30px; }
-    .subtitle { margin: 6px 0 18px; opacity: .82; }
-    img { display: block; max-width: min(100%, 320px); max-height: 360px; object-fit: contain; margin: 0 0 18px; border-radius: 8px; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 14px; margin: 16px 0; }
-    .description { margin-top: 16px; line-height: 1.55; }
-    .rule-text { margin-top: 18px; border-top: 1px solid ${palette.line}; padding-top: 16px; }
-    .rule-text pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: Georgia, serif; line-height: 1.5; }
-    .experimental { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
-    .experimental > div { border: 1px solid ${palette.line}; border-radius: 10px; padding: 14px; }
-    .experimental h2 { margin: 0 0 10px; color: ${palette.accent}; font-size: 18px; }
-    .experimental pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: Georgia, serif; line-height: 1.5; }
-    @media (max-width: 760px) { .experimental { grid-template-columns: 1fr; } }
-  </style>
-</head>
-<body>
-  <article class="card">
-    <h1>${escapeHtml(monster.Name)}</h1>
-    <div class="subtitle">Creature ${escapeHtml(monster.Level ?? '?')} · ${escapeHtml(monster.Rarity || '-')} · ${escapeHtml(monster.Size || '-')}</div>
-    ${imageMarkup}
-    ${statsMarkup}
-    ${statBlockMarkup}
-    ${descriptionMarkup}
-    ${experimentalMarkup}
-  </article>
-</body>
-</html>`;
+  const absoluteImage = imageUrl ? new URL(imageUrl, window.location.origin).href : '';
+  const markup = renderToStaticMarkup(<MonsterSummaryCard monster={monster} options={options} imageOverride={absoluteImage} />);
+  const light = options.style !== 'dark';
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>' + escapeHtml(monster.Name || 'Creature card') + '</title><style>' +
+    'body{margin:0;padding:20px;background:' + (light ? '#fbf7f1' : '#17120f') + ';color:' + (light ? '#251a14' : '#f4efe8') + ';font-family:Georgia,serif}' +
+    '.monsterSummaryCard{max-width:780px;margin:auto;padding:20px;border:1px solid currentColor;border-radius:12px;overflow-wrap:anywhere}' +
+    '.monsterSummaryHeader{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid currentColor}h2,h3,p{margin:0 0 10px}' +
+    '.monsterSummaryImage{display:block;max-width:min(100%,320px);max-height:360px;object-fit:contain;margin:16px 0}' +
+    '.card1RuleRow{margin:0 0 8px;line-height:1.5}.card1RuleRow p{margin:0;display:inline}.card1RuleRow .card1Rank{display:block;padding-left:1em}' +
+    '.card1RuleSection{margin:14px 0;padding-top:10px;border-top:1px solid currentColor}.card1Action{white-space:nowrap;margin-right:.3em}.card1Traits{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.card1Traits span{border:1px solid currentColor;border-radius:4px;padding:2px 6px}' +
+    '.monsterSummaryDescription{line-height:1.5}.monsterSummarySource{font-size:.85em}a{color:inherit}table{max-width:100%;border-collapse:collapse}td,th{padding:4px}img{max-width:100%}' +
+    '</style></head><body>' + markup + '</body></html>';
 }
 
 function rulesCardLayout() {
@@ -4286,217 +3962,57 @@ function DetailCard({ monster }) {
   );
 }
 
-function monsterCardMarkdown(rawMD) {
-  if (looksLikeHtmlStatBlock(rawMD)) {
-    return { descriptionMD: '', statBlockMD: htmlStatBlockToText(rawMD) };
-  }
-  return {
-    descriptionMD: extractMarkdownDescriptionMonster(rawMD),
-    statBlockMD: extractMarkdownRemainderMonster(rawMD)
-  };
+function Card1RuleRow({ row }) {
+  const rankLines = /\bSpells$|^Rituals$/i.test(row.label) ? spellRankLines(row.body) : [row.body];
+  return <div className="card1RuleRow">
+    {row.label && <strong>{row.label} </strong>}
+    {row.action && <span className="card1Action" aria-label={row.action[1]} title={row.action[1]}>{row.action[0]} </span>}
+    {rankLines.map((line, index) => (
+      <span className={index ? 'card1Rank' : 'card1RuleBody'} key={index}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink, p: ({children}) => <span>{children}</span> }}>{line}</ReactMarkdown>
+      </span>
+    ))}
+  </div>;
 }
 
-function MonsterSummaryCard({ monster, options }) {
-  const { rawMD } = splitEntityFields(monster);
-  const { descriptionMD, statBlockMD } = useMemo(() => monsterCardMarkdown(rawMD), [rawMD]);
-  const imageUrl = getMonsterImageUrl(monster, 'full');
+function Card1RuleRows({ rows }) {
+  return rows.map((row, index) => <Card1RuleRow row={row} key={row.label + '-' + index} />);
+}
+
+function MonsterSummaryCard({ monster, options, imageOverride }) {
+  const model = useMemo(() => card1Model(monster), [monster]);
+  const imageUrl = imageOverride ?? getMonsterImageUrl(monster, 'full');
   const showImage = options.mode === 'full' || options.mode === 'image';
   const showStats = options.mode === 'full' || options.mode === 'statblock';
   const showDescription = options.mode === 'full' || options.mode === 'description';
   const showExperimental = options.mode === 'experimental';
-
+  const sourceLabel = [monster.SourceBook, monster.SourcePage ? 'pg. ' + monster.SourcePage : ''].filter(Boolean).join(' ');
   return (
-    <article className="monsterSummaryCard" aria-label={`${monster.Name} read-only card`}>
+    <article className="monsterSummaryCard" aria-label={model.name + ' read-only card'}>
       <header className="monsterSummaryHeader">
         <div>
-          <h2>{monster.Name}</h2>
-          <p>
-            Creature {monster.Level ?? '?'} · {monster.Rarity || '-'} · {monster.Size || '-'} · {monster.Alignment || '-'}
-          </p>
+          <h2>{model.name}</h2>
+          <p>{model.creature || 'Creature'}</p>
+          <div className="card1Traits">{model.traits.map(trait => <span key={trait}>{trait}</span>)}</div>
         </div>
-        {monster.SourceBook && (
-          <span className="monsterSummarySource">
-            <SourceBookLinks
-              sourceBook={monster.SourceBook}
-              sourcePurchaseUrl={monster.SourcePurchaseURL}
-              sourcePage={monster.SourcePage}
-              linkClassName="detail-link"
-            />
-          </span>
-        )}
+        {model.source && <span className="monsterSummarySource">
+          {sourceLabel === model.source && monster.SourceBook ?
+            <SourceBookLinks sourceBook={monster.SourceBook} sourcePurchaseUrl={monster.SourcePurchaseURL} sourcePage={monster.SourcePage} linkClassName="detail-link" /> : model.source}
+        </span>}
       </header>
-
-      {showImage && imageUrl && (
-        <img className="monsterSummaryImage" src={imageUrl} alt={monster.Name} />
-      )}
-
-      {showExperimental && (
-        <ExperimentalMonsterCard monster={monster} rawMD={rawMD} />
-      )}
-
-      {showStats && (
-        <>
-          <section className="monsterSummaryStats" aria-label="Stat block">
-            {[
-              ['HP', monster.HP],
-              ['AC', monster.AC],
-              ['Fortitude', monster.Fortitude],
-              ['Reflex', monster.Reflex],
-              ['Will', monster.Will],
-              ['Perception', monster.Perception],
-              ['Speed', monster.Speed],
-              ['Skills', monster.Skills],
-              ['Languages', monster.Languages],
-              ['Senses', monster.Senses],
-              ['Str', signedStat(monster.StrMod)],
-              ['Dex', signedStat(monster.DexMod)],
-              ['Con', signedStat(monster.ConMod)],
-              ['Int', signedStat(monster.IntMod)],
-              ['Wis', signedStat(monster.WisMod)],
-              ['Cha', signedStat(monster.ChaMod)],
-              ['Items', monster.Items],
-              ['Family', monster.Family]
-            ].map(([label, value]) => (
-              <div key={label} className="monsterSummaryStat">
-                <strong>{label}</strong>
-                <span>{value ?? '-'}</span>
-              </div>
-            ))}
-          </section>
-
-          {statBlockMD && (
-            <MarkdownViewer rawMD={statBlockMD} className="monsterSummaryStatblock" />
-          )}
-        </>
-      )}
-
-      {showDescription && descriptionMD && (
-        <MarkdownViewer rawMD={descriptionMD} className="monsterSummaryDescription" />
-      )}
+      {showImage && imageUrl && <img className="monsterSummaryImage" src={imageUrl} alt={model.name} />}
+      {showStats && <section className="card1Rules" aria-label="Stat block">
+        {model.rows.map((row, index) => <React.Fragment key={row.label + '-' + index}>
+          {['AC','Speed'].includes(row.label) && <hr className="card1Divider" />}
+          <Card1RuleRow row={row} />
+        </React.Fragment>)}
+      </section>}
+      {showExperimental && <section className="monsterExperimentalCard" aria-label="Front and back card">
+        <section className="card1RuleSection"><h3>Standard</h3><Card1RuleRows rows={model.front} /></section>
+        <section className="card1RuleSection"><h3>Abilities, attacks and spells</h3><Card1RuleRows rows={model.back} /></section>
+      </section>}
+      {showDescription && model.description && <MarkdownViewer rawMD={model.description} className="monsterSummaryDescription" />}
     </article>
-  );
-}
-
-function signedStat(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return value ?? '-';
-  return number > 0 ? `+${number}` : String(number);
-}
-
-function ExperimentalMonsterCard({ monster, rawMD }) {
-  const { special } = useMemo(() => splitExperimentalMonsterRules(rawMD), [rawMD]);
-  const abilities = useMemo(() => getExperimentalAbilities(rawMD), [rawMD]);
-  const traitChips = [
-    monster.Alignment,
-    monster.Size,
-    ...(monster.Family ? String(monster.Family).split(',').map((part) => part.trim()) : [])
-  ].filter(Boolean);
-
-  return (
-    <section className="monsterExperimentalCard" aria-label="Experimental front and back card">
-      <div className="monsterExperimentalPanel monsterExperimentalStandardPanel">
-        <div className="monsterExperimentalPanelHeader">
-          <span>Top</span>
-          <strong>Standard</strong>
-        </div>
-
-        <h3>{monster.Name} Creature {monster.Level ?? '?'}</h3>
-        <div className="monsterExperimentalChips">
-          {traitChips.map((trait) => <span key={trait}>{trait}</span>)}
-        </div>
-
-        <div className="monsterExperimentalLines">
-          <div><strong>Source</strong> {monster.SourceBook ? (
-            <SourceBookLinks
-              sourceBook={monster.SourceBook}
-              sourcePurchaseUrl={monster.SourcePurchaseURL}
-              sourcePage={monster.SourcePage}
-              linkClassName="detail-link"
-            />
-          ) : '-'}</div>
-          <div><strong>Perception</strong> {signedStat(monster.Perception)}{monster.Senses ? `; ${monster.Senses}` : ''}</div>
-          <div><strong>Languages</strong> {monster.Languages || '-'}</div>
-          <div><strong>Skills</strong> {monster.Skills || '-'}</div>
-        </div>
-
-        <div className="monsterExperimentalAbilityGrid">
-          {[
-            ['Str', monster.StrMod],
-            ['Dex', monster.DexMod],
-            ['Con', monster.ConMod],
-            ['Int', monster.IntMod],
-            ['Wis', monster.WisMod],
-            ['Cha', monster.ChaMod]
-          ].map(([label, value]) => (
-            <div key={label}><strong>{label}</strong> {signedStat(value)}</div>
-          ))}
-        </div>
-
-        <div className="monsterExperimentalLines monsterExperimentalDefenseLines">
-          <div><strong>AC</strong> {monster.AC ?? '-'}</div>
-          <div><strong>Fort</strong> {signedStat(monster.Fortitude)}, <strong>Ref</strong> {signedStat(monster.Reflex)}, <strong>Will</strong> {signedStat(monster.Will)}</div>
-          <div><strong>HP</strong> {monster.HP ?? '-'}</div>
-          {monster.Immunities && <div><strong>Immunities</strong> {monster.Immunities}</div>}
-          {monster.Resistances && <div><strong>Resistances</strong> {monster.Resistances}</div>}
-          {monster.Weaknesses && <div><strong>Weaknesses</strong> {monster.Weaknesses}</div>}
-          <div><strong>Speed</strong> {monster.Speed || '-'}</div>
-        </div>
-
-      </div>
-
-      <div className="monsterExperimentalBreak" />
-
-      <div className="monsterExperimentalAbilityArea">
-        <div className="monsterExperimentalPanelHeader monsterExperimentalAbilityAreaHeader">
-          <span>Bottom</span>
-          <strong>Abilities</strong>
-        </div>
-
-        {abilities.length ? (
-          <ExperimentalCompactAbilities abilities={abilities} />
-        ) : special ? (
-          <MarkdownViewer rawMD={special} className="monsterExperimentalSpecialMd" />
-        ) : (
-          <p className="monsterExperimentalEmpty">No abilities found.</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function ExperimentalCompactAbilities({ abilities }) {
-  return (
-    <div className="monsterExperimentalCompactBack">
-      {abilities.map((ability, index) => {
-        const badges = getExperimentalActionBadges(ability);
-        return (
-          <section className="monsterExperimentalAbility" key={`${ability.title}-${index}`}>
-            <div className="monsterExperimentalAbilityHead">
-              <h4>{ability.title}</h4>
-              {badges.length > 0 && (
-                <div className="monsterExperimentalBadges" aria-label="Action symbols">
-                  {badges.map((badge) => (
-                    <span key={`${ability.title}-${badge.symbol}-${badge.label}`} title={badge.label}>
-                      {badge.symbol}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            {ability.body && (
-              <div className="monsterExperimentalAbilityBody">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{ a: MarkdownLink }}
-                >
-                  {compactRulesMarkdown(ability.body)}
-                </ReactMarkdown>
-              </div>
-            )}
-          </section>
-        );
-      })}
-    </div>
   );
 }
 

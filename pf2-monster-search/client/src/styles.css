@@ -2230,3 +2230,16 @@ tr { cursor: pointer; }
   color: #f4efe8;
   font-family: Georgia, serif;
 }
+
+/* Card 1 shares the canonical creature model with Card 2. */
+.monsterSummaryCard { overflow-wrap: anywhere; }
+.monsterSummaryHeader > div { min-width: 0; }
+.card1Traits { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.card1Traits span { border:1px solid currentColor; border-radius:4px; padding:2px 6px; font-size:12px; }
+.card1Rules { margin-top:16px; }
+.card1RuleRow { line-height:1.5; margin:0 0 8px; min-width:0; }
+.card1Action { white-space:nowrap; margin-right:.3em; }
+.card1Rank { display:block; padding-left:1em; }
+.card1Divider { border:0; border-top:1px solid currentColor; opacity:.35; margin:12px 0; }
+.card1RuleSection { padding-top:10px; border-top:1px solid currentColor; min-width:0; }
+.card1RuleSection h3 { margin:0 0 12px; }
