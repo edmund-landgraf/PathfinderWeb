@@ -5,12 +5,23 @@ function normalizeRawMD(rawMD) {
 }
 
 export function looksLikeHtmlStatBlock(rawMD) {
-  return /<\s*(?:p|div|span|strong|tooltip)\b/i.test(String(rawMD || ''));
+  return /<\s*(?:p|div|span|strong|tooltip|title|traits|actions)\b/i.test(String(rawMD || ''));
 }
 
 /** Demiplane RawMD is HTML with tooltip and action-icon spans. Cards expect markdown. */
 export function htmlStatBlockToText(rawMD) {
   let html = String(rawMD || '');
+  // AoN's custom markup contains structural headings, traits and action costs.
+  // Preserve them before generic HTML removal; the server shares this converter.
+  html = html.replace(/<title\b([^>]*)>([\s\S]*?)<\/title>/gi, (_, attrs, body) => {
+    const depth = Number(attrs.match(/\blevel\s*=\s*["'](\d+)["']/i)?.[1] || 1);
+    const right = attrs.match(/\bright\s*=\s*["']([^"']*)["']/i)?.[1] || '';
+    return '\n\n' + '#'.repeat(Math.max(1, Math.min(6, depth))) + ' ' + body.trim() + (right ? ' ' + right : '') + '\n\n';
+  });
+  html = html.replace(/<actions\b[^>]*\bstring\s*=\s*["']([^"']*)["'][^>]*\/?>/gi, (_, action) => ' ' + action + ' ');
+  html = html.replace(/<trait\b[^>]*\blabel\s*=\s*["']([^"']*)["'][^>]*\/?>/gi, (_, label) => '\n- ' + label + '\n');
+  html = html.replace(/<\/?(?:row|column|traits|ul|ol)\b[^>]*>/gi, '\n');
+  html = html.replace(/<li\b[^>]*>/gi, '\n- ');
   html = html.replace(/<tooltip\b[^>]*>([\s\S]*?)<\/tooltip>/gi, '$1');
   html = html.replace(/<span\b[^>]*\bthree-action[^>]*>\s*<\/span>/gi, ' ◆◆◆ ');
   html = html.replace(/<span\b[^>]*\btwo-action[^>]*>\s*<\/span>/gi, ' ◆◆ ');
@@ -178,7 +189,11 @@ export function extractMarkdownRemainderFeatsEquipSpells(rawMD) {
 // Keep the flavor section separate without guessing at rule text from punctuation.
 export function splitCreatureCardMarkdown(rawMD) {
   const text = normalizeRawMD(rawMD);
-  if (looksLikeHtmlStatBlock(text)) return { description: '', rules: htmlStatBlockToText(text) };
+  if (looksLikeHtmlStatBlock(text)) {
+    const converted = htmlStatBlockToText(text);
+    // Preserve custom AoN heading boundaries in the normal markdown path.
+    return /^#{1,6}\s/m.test(converted) ? splitCreatureCardMarkdown(converted) : { description: '', rules: converted };
+  }
   const lines = text.split('\n');
   const rules = [];
   const description = [];

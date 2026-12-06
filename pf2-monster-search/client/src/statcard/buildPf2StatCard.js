@@ -1,6 +1,7 @@
-import { apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
-import { splitCreatureCardMarkdown } from '../markdownExtract.js';
+import { cleanStatText, apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
+import { splitCreatureCardMarkdown, looksLikeHtmlStatBlock, htmlStatBlockToText } from '../markdownExtract.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
+import { creatureSourceReference } from './creatureSourceReferences.js';
 
 function withCreatureHeading(monster) {
   const raw = splitCreatureCardMarkdown(monster.RawMD ?? monster.rawMD ?? '').rules;
@@ -19,6 +20,36 @@ function withCreatureHeading(monster) {
   return `## ${name} Creature ${level}\n\n${traits.join('\n')}\n\n${body}`.trim();
 }
 
+// Peer sections are explicitly supplemental; never merge their attacks or defenses
+// into the base stat block. Include pre-stat variants and post-stat sidebars.
+export function creatureSupplementalSections(raw) {
+  const text=looksLikeHtmlStatBlock(raw)?htmlStatBlockToText(raw):String(raw??'');
+  const lines=text.replace(/\r\n?/g,'\n').split('\n');
+  const start=lines.findIndex(l=>/^#{1,3}\s+\[.*\b(?:Creature|NPC|Hazard)\s+[-−–]?\d+/i.test(l));
+  if(start<0)return [];
+  const depth=lines[start].match(/^#+/)[0].length;
+  const sections=[];
+  let active=null;
+  for(let i=0;i<lines.length;i++){
+    if(i===start){active=null;continue;}
+    const h=lines[i].match(/^\s*(#{1,6})\s+(.+)$/);
+    if(h&&h[1].length===depth){
+      active={title:cleanStatText(h[2]),lines:[]};
+      if(!/^(?:Description|Lore|Recall Knowledge)$/i.test(active.title))sections.push(active);
+      else active=null;
+    }else if(active){
+      // The pre-stat AoN column often ends with Recall Knowledge metadata.
+      if(i<start&&/^\s*\*\*\[?(?:Recall Knowledge|Unspecific Lore|Specific Lore)\b/i.test(lines[i]))active=null;
+      else active.lines.push(lines[i]);
+    }
+  }
+  return sections.map(x=>({...x,raw:x.lines.join('\n').trim()})).filter(x=>x.raw&&(/\b\d+d\d+\b|\bDC\s*\d+|\b(?:Single Action|Two Actions|Three Actions|Reaction|Free Action)\b|\*\*(?:Melee|Ranged|Effect|Requirements?|Trigger|Frequency|AC|HP|Speed|Perception|Hardness)\*\*/i.test(x.raw)||/\b(?:variant|alternative|alternate|adaptation|glitches|aspects|armory)\b/i.test(x.title)));
+}
+function incompleteDescription(raw) {
+  return String(raw??'').replace(/\r\n?/g,'\n').split('\n')
+    .filter(l=>l.trim()&&!/^\s*(?:#|-\s+|\*\*Source\*\*|---|!\[)/.test(l))
+    .map(cleanStatText).filter(Boolean).join(' ');
+}
 export function creatureCardModel(monster) {
   const prepared = { ...monster, RawMD: withCreatureHeading(monster) };
   const model = apiStatCardModel(prepared);
@@ -34,10 +65,47 @@ export function creatureCardModel(monster) {
       traits.push(trait);
     });
   }
+  const original=monster.RawMD??monster.rawMD??'';
+  const baseRows=model.rows;
+  const hasMechanics=baseRows.some(r=>!['Variant','Source'].includes(r.label)&&r.value);
+  const supplemental=creatureSupplementalSections(original);
+  const rows=[...baseRows];
+  let sourceStatus='complete';
+  let sourceReference=null;
+  if(!hasMechanics){
+    sourceStatus='incomplete';
+    const description=incompleteDescription(original);
+    rows.push({label:'Source status',value:'Published combat statistics are not available in this record. Do not use as a complete combat stat block.',kind:'reference'});
+    if(description)rows.push({label:'Published description / reference',value:description,kind:'reference'});
+    const ref=creatureSourceReference(monster);
+    if(ref){
+      const {base,...metadata}=ref;
+      sourceReference=metadata;
+      rows.push({label:'Referenced base',value:ref.baseName+(ref.baseLevel!=null?' — Creature '+ref.baseLevel:'')+(ref.adjustment!=='none'?' ('+ref.adjustment+' adjustment)':''),kind:'reference'});
+      if(ref.mismatch)rows.push({label:'Level conflict',value:'The referenced '+ref.adjustment+' creature would be level '+ref.expectedLevel+'; the named record lists level '+monster.Level+'. No adjustment applied.',kind:'reference'});
+      if(Number(monster.MonsterId??monster.id)===7411)rows.push({label:'Level conflict',value:'The description lists level 0 but the catalog header lists level -1. The Servant base is not verified.',kind:'reference'});
+      if(base){
+        const baseModel=creatureCardModel(base);
+        rows.push({label:'Supplemental — Published base: '+baseModel.name,value:'',kind:'item-section'});
+        rows.push({label:'Reference only',value:'Unmodified published base statistics. Named NPC changes, if any, are not established by this record. Source: '+(baseModel.source||base.SourceBook||'catalog'),kind:'reference'});
+        // Prefix every row to keep alternate statistics out of the named creature's core rows.
+        for(const row of baseModel.rows)rows.push({...row,label:row.label?'Base '+row.label:'',kind:row.kind==='field'?'reference':row.kind});
+      }else if(!ref.mismatch)rows.push({label:'Reference status',value:ref.adjustment==='none'?'Exact base stat block not verified.':'Use the published base and verify the named adjustment or variant before play.',kind:'reference'});
+    }
+  }
+  for(const sec of supplemental){
+    // Retain labels and paragraphs as supplied, scoped under a single supplemental heading.
+    rows.push({label:'Supplemental — '+sec.title,value:'',kind:'item-section'});
+    for(const paragraph of sec.raw.split(/\n\s*\n/)){
+      const value=cleanStatText(paragraph.replace(/^#{1,6}\s+/gm,'').replace(/^\s*-\s+/gm,'').replace(/(?<=\S)(?=\*\*\d+d\d+\b)/g,' '));
+      if(value)rows.push({label:'',value,kind:'item-prose'});
+    }
+  }
+  const levelKnown=(monster.Level!=null&&String(monster.Level).trim()!=='')||(monster.level!=null&&String(monster.level).trim()!=='')||Boolean(model.creature);
   return {
-    ...model,
+    ...model,rows,sourceStatus,levelKnown,sourceReference,
     name: model.name || prepared.Name || 'Creature',
-    creature: model.creature || (prepared.Level != null ? `Creature ${prepared.Level}` : ''),
+    creature: model.creature || (prepared.Level != null ? `Creature ${prepared.Level}` : 'Creature (level unknown)'),
     traits
   };
 }

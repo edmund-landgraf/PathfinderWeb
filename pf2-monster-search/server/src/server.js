@@ -2530,7 +2530,8 @@ const CREATURE_TEXT_COLUMNS = [
 
 const CANON_GAME_SYSTEM_EXPR = `
   CASE
-    WHEN sb.Name = N'Alien Core'
+    WHEN sb.Name = N'A Cosmic Birthday'
+      OR sb.Name = N'Alien Core'
       OR sb.Name LIKE N'Alien Core,%'
       OR sb.Name LIKE N'%, Alien Core'
       OR sb.Name LIKE N'%, Alien Core,%'
@@ -2546,7 +2547,7 @@ function canonGameSystemExpr(pool) {
     canonGameSystemExprPromise = pool.request().query(`
       SELECT COL_LENGTH(N'pf2.Monster', N'GameSystem') AS len;
     `).then((result) => (
-      result.recordset?.[0]?.len == null ? CANON_GAME_SYSTEM_EXPR : 'm.GameSystem'
+      result.recordset?.[0]?.len == null ? CANON_GAME_SYSTEM_EXPR : "CASE WHEN sb.Name = N'A Cosmic Birthday' THEN N'SF2' ELSE m.GameSystem END"
     ));
   }
   return canonGameSystemExprPromise;

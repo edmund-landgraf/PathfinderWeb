@@ -2,7 +2,7 @@
 // Preserve spell text and parentheses; discard only rank-list separators.
 export function spellRankLines(value) {
   const text = String(value ?? '').trim();
-  const rank = /(?:\s*[-–—;]\s*|\s+)(?=(?:\*\*)?(?:Cantrips?|Constant|At Will|\d+(?:st|nd|rd|th)(?!\s+rank\b))\b)/gi;
+  const rank = /(?:\s*[-–—;,]\s*|\s+)(?=(?:\*\*)?(?:Cantrips?|Constant|At Will|\d+(?:st|nd|rd|th)(?!\s+rank\b))\b)/gi;
   let depth = 0, scanned = 0, cursor = 0;
   const parts = [];
   for (const match of text.matchAll(rank)) {

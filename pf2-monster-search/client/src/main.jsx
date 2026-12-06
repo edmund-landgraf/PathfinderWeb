@@ -3384,7 +3384,12 @@ function MonsterDirectPage({ monsterId, onNavigate }) {
         <MonsterModal
           monster={monster}
           onClose={handleClose}
-          onArtUploaded={(_, imageUrl) => setMonster((prev) => (prev ? { ...prev, ImageUrl: imageUrl } : prev))}
+          onArtUploaded={(_, imageUrl, slots = {}) => setMonster((prev) => (prev ? {
+            ...prev,
+            ImageUrl: imageUrl,
+            ImageUrlOpaque: slots.ImageUrlOpaque ?? prev.ImageUrlOpaque ?? null,
+            ImageUrlTransparent: slots.ImageUrlTransparent ?? prev.ImageUrlTransparent ?? null
+          } : prev))}
         />
       )}
     </div>
@@ -3467,8 +3472,8 @@ function RulesStatCardPage({ recordId, apiPath, buildCard, buildAon, missingLabe
         let artFile = null;
         let imageType = '';
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) {
               imageType = blob.type || '';
@@ -3545,8 +3550,8 @@ function EquipmentCard2Page({ equipmentId }) {
         const imageUrl = String(item.ImageUrl || '').replace('/image/thumb', '/image');
         let artFile = null;
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) artFile = new File([blob], 'item-art', { type: blob.type || 'image/png' });
           }
@@ -3598,8 +3603,8 @@ function MonsterCard2Page({ monsterId }) {
         const imageUrl = getMonsterImageUrl(monster, 'full');
         let artFile = null;
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) artFile = new File([blob], 'creature-art', { type: blob.type || 'image/png' });
           }
@@ -4002,6 +4007,7 @@ function MonsterSummaryCard({ monster, options, imageOverride }) {
         </span>}
       </header>
       {showImage && imageUrl && <img className="monsterSummaryImage" src={imageUrl} alt={model.name} />}
+      {showStats && model.sourceReference?.url && <p><a href={model.sourceReference.url} target="_blank" rel="noreferrer">Published base: {model.sourceReference.baseName}</a></p>}
       {showStats && <section className="card1Rules" aria-label="Stat block">
         {model.rows.map((row, index) => <React.Fragment key={row.label + '-' + index}>
           {['AC','Speed'].includes(row.label) && <hr className="card1Divider" />}
@@ -4391,6 +4397,12 @@ function ModalArt({ imageUrl, imageUrls, fallbackUrl = '', alt, fallbackIcon, on
           alt={alt}
           title="Double-click to view full size"
           onError={() => {
+            const nextIndex = slides.findIndex((slide, slideIndex) => slideIndex !== index && slide && slide !== src);
+            if (nextIndex >= 0) {
+              setIndex(nextIndex);
+              setSrc(slides[nextIndex]);
+              return;
+            }
             if (fallbackUrl && src !== fallbackUrl) {
               setSrc(fallbackUrl);
               return;
@@ -5106,8 +5118,8 @@ function EquipmentDirectPage({ equipmentId, onNavigate }) {
         const imageUrl = String(item.ImageUrl || '').replace('/image/thumb', '/image');
         let artFile = null;
         if (imageUrl) {
-          const artRes = await fetch(imageUrl, { credentials: 'include' });
-          if (artRes.ok) {
+          const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);
+          if (artRes?.ok) {
             const blob = await artRes.blob();
             if (blob.size) artFile = new File([blob], 'item-art', { type: blob.type || 'image/png' });
           }

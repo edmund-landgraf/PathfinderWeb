@@ -771,15 +771,19 @@ tr { cursor: pointer; }
 
 .modal-art-nav {
   position: absolute;
+  z-index: 2;
   top: 50%;
   transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
-  background: rgba(16, 12, 10, 0.78);
+  display: grid;
+  place-items: center;
+  background: rgba(16, 12, 10, 0.88);
   color: #f5d2aa;
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1;
   cursor: pointer;
 }
@@ -789,9 +793,10 @@ tr { cursor: pointer; }
 
 .modal-art-dots {
   position: absolute;
+  z-index: 2;
   left: 0;
   right: 0;
-  bottom: 42px;
+  bottom: 46px;
   display: flex;
   justify-content: center;
   gap: 6px;
