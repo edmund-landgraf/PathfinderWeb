@@ -1,11 +1,455 @@
 {
-  "generatedAt": "2026-11-18T05:40:29.912Z",
+  "generatedAt": "2026-12-06T16:33:15.078Z",
   "web": {
     "title": "PF2 Search (Web)",
     "entries": [
       {
+        "date": "2026-12-06",
+        "comment": "Add 56 actual spell and feat cross-renderer tests and six targeted regressions [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Add per-record audit revision regressions and optional local source capture [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Add read-only full SQL catalog stat-card audit and targeted regression tests [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Add regression tests for verified equipment variants, spell rank order and action handling"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Add source-review regressions for Shivver and referenced creature safety [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Add twenty real equipment model and SVG checks plus variant separation regression"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Add verified source references and unadjusted published base previews [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Apply context-aware action rendering and source footers to equipment and spells"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Assert global save bonuses remain separate from the Will modifier"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture additional catalog audit cases [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture both reported legacy spell casting failures [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture creature supplemental rules audit sources batch A [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture creature supplemental rules audit sources batch B [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture creature supplemental rules audit sources batch C [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture final equipment audit record [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture first batch of remaining equipment audit sources [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture five actual ammunition, shield and staff records"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture five actual armor and weapon records"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture five actual poison and activated magic item records"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture five actual wand, consumable and affliction records"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture flattened alternate-source equipment examples [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture incomplete creature source records and unlevelled spider [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture second batch creature fixtures 1–5"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture second batch creature fixtures 11–15"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture second batch creature fixtures 16–20"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture second batch creature fixtures 6–10"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture second batch of remaining equipment audit sources [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven actual equipment and spell source records for mechanical regression tests"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven combat feat fixtures [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven complex control, form and sustained spell fixtures [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven crafting and skill feat fixtures [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven reaction, combat and skill feat fixtures [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven skill, passive and advanced feat fixtures [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven spell fixtures for reactions, timed casts and complex effects [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven spell fixtures for walls, conditions and heightened effects [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture seven variable-action, cantrip, reaction and focus spell fixtures [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture third batch of remaining equipment audit sources [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Check visible SVG text across wrapped text nodes [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Correct escaped variant names and missing-level detection [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Fix legacy casting costs, custom action headings and linked emphasis [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Fix scoped defenses, variant subtitles, save qualifiers and variable action tiers; extend to 40 creatures"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Isolate equipment tiers and preserve ordered spell mechanics"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Keep the portrait carousel visible when a creature has two images."
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge PR #18: equipment, spell and feat renderer regressions [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge PR #19: full catalog audit and legacy spell parsing fixes [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge PR #20: stat-card catalog audit revision [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge pull request #15 from edmund-landgraf/fix/complex-creature-regressions-batch2"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge pull request #17 from edmund-landgraf/fix/equipment-spell-card-mechanics"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Preserve AoN creature markup and exclude verified Starfinder playtest source from PF2 scope [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Preserve equipment activation markup, source weapon and armor fields, and variant overrides"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Preserve spell reference tables, effect sections, metadata aliases and action tiers [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Preserve staff spell rank lists and complete source attribution"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Preserve supplemental creature mechanics, incomplete sources and equipment fallbacks [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Retain empty named activations, inline bullet boundaries and source-scoped mechanics [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Show verified reference bases separately and expose conflicting levels [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Strip SVG span markup before matching supplemental heading [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Unify feat source parsing, title action costs, prerequisites and ordered effects [skip ci]"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Add Card 2 regression tests and close remaining normalization edge cases"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Add safe entity decoding and context-aware creature action tokens"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Add twenty real-creature cross-card regressions and targeted mechanical tests"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Allow public reads of custom creature art"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Capture ten complex published creature regression fixtures"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Capture ten more complex creature fixtures including troop and Feybound"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Fix Dryad spell separators and keep skill modifiers with their names"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Improve creature SVG wrapping, spell groups, section rules and source footer"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Merge pull request #11 from edmund-landgraf/fix/card2-normalization-and-layout"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Merge pull request #12 from edmund-landgraf/fix/card1-shared-creature-renderer"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Merge pull request #13 from edmund-landgraf/fix/dryad-card-formatting"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Merge pull request #14 from edmund-landgraf/fix/complex-creature-statcard-regressions"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Pass creature-card context and source through to SVG renderer"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Preserve multipart defenses, variable activities, affliction stages and ritual lists"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Preserve raw creature stats and normalize display text"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Run all stat-card regression tests in GitHub Actions"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Unify Card 1 display and HTML export with shared creature model"
+      },
+      {
+        "date": "2026-12-05",
+        "comment": "Validate full frontend build alongside stat-card regression tests"
+      },
+      {
+        "date": "2026-12-04",
+        "comment": "Store creature portraits in transparent and opaque slots so a second image can sit beside the first."
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Accept the signed admin session on custom creature updates."
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Apply the same art checks, audit, and private cache to custom image writes."
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Document atomic image endpoint and commit receipt contract [skip ci]"
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Fail a custom creature update when the requested stat block is not saved."
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Harden atomic custom monster image write and expose sanitized image digest [skip ci]"
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Merge pull request #9 from edmund-landgraf/fix/atomic-custom-monster-artwork"
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Regression coverage for atomic custom artwork writes and audit rollback [skip ci]"
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Show creature narrative from a Description section instead of a trait line."
+      },
+      {
+        "date": "2026-11-30",
+        "comment": "Show custom art without the art password."
+      },
+      {
+        "date": "2026-11-29",
+        "comment": "Store custom feats and spells in Postgres and render them as rules stat cards."
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Add equipment card regression tests for activation paragraphs and artwork layout"
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Handle bare item levels and inline field separators without crossing paragraphs"
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Improve equipment artwork proportions and activation spacing"
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Keep the row menu on screen and wrap unique trait chips on stat cards."
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Let the art password replace custom creature artwork."
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Let the art password replace custom item artwork."
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Merge pull request #6 from edmund-landgraf/fix/equipment-stat-card-layout"
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Preserve equipment paragraphs and named activation details in stat cards"
+      },
+      {
+        "date": "2026-11-28",
+        "comment": "Show equipment art thumbnails and refresh them after upload."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Add a PF2e stat card button on equipment items."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Hide artwork URLs when art is disabled."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Let custom equipment stats update without replacing the stored artwork."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Let custom equipment store and serve artwork the same way custom creatures do."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Open an equipment item at its own page instead of only through search."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Page equipment search by id so large item text is not sorted for the whole catalog."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Read an item card from markup stored in its description."
+      },
+      {
+        "date": "2026-11-24",
+        "comment": "Render an equipment permalink as a Pathfinder item card."
+      },
+      {
+        "date": "2026-11-23",
+        "comment": "Add an SVG creature stat card page and a form for custom equipment."
+      },
+      {
+        "date": "2026-11-23",
+        "comment": "Ignore local db backups and patched main.jsx copies."
+      },
+      {
+        "date": "2026-11-23",
+        "comment": "Serve custom equipment by negative id the same way user monsters are served."
+      },
+      {
+        "date": "2026-11-23",
+        "comment": "Show custom equipment with the same Include, Only mine, and Canon only search control as creatures."
+      },
+      {
+        "date": "2026-11-19",
+        "comment": "Filter creature search inside each source and load stat text for the page only."
+      },
+      {
+        "date": "2026-11-19",
+        "comment": "Keep creature thumbnails usable and pin the client to React 18."
+      },
+      {
+        "date": "2026-11-19",
+        "comment": "Run creature search once so the total comes from the page query."
+      },
+      {
         "date": "2026-11-17",
         "comment": "Let an art-password session replace existing canon creature art."
+      },
+      {
+        "date": "2026-11-17",
+        "comment": "Refresh the web changelog and clear the utilities entries."
       },
       {
         "date": "2026-11-07",
