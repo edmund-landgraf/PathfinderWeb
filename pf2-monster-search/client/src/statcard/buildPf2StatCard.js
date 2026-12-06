@@ -37,7 +37,7 @@ export function creatureSupplementalSections(raw) {
       else active=null;
     }else if(active)active.lines.push(lines[i]);
   }
-  return sections.map(x=>({...x,raw:x.lines.join('\n').trim()})).filter(x=>x.raw);
+  return sections.map(x=>({...x,raw:x.lines.join('\n').trim()})).filter(x=>x.raw&&(/\b\d+d\d+\b|\bDC\s*\d+|\b(?:Single Action|Two Actions|Three Actions|Reaction|Free Action)\b|\*\*(?:Melee|Ranged|Effect|Requirements?|Trigger|Frequency|AC|HP|Speed|Perception|Hardness)\*\*/i.test(x.raw)||/\b(?:variant|alternative|alternate|adaptation|glitches|aspects|armory)\b/i.test(x.title)));
 }
 function incompleteDescription(raw) {
   return String(raw??'').replace(/\r\n?/g,'\n').split('\n')
@@ -75,7 +75,7 @@ export function creatureCardModel(monster) {
     // Retain labels and paragraphs as supplied, scoped under a single supplemental heading.
     rows.push({label:'Supplemental — '+sec.title,value:'',kind:'item-section'});
     for(const paragraph of sec.raw.split(/\n\s*\n/)){
-      const value=cleanStatText(paragraph.replace(/^#{1,6}\s+/gm,'').replace(/^\s*-\s+/gm,''));
+      const value=cleanStatText(paragraph.replace(/^#{1,6}\s+/gm,'').replace(/^\s*-\s+/gm,'').replace(/(?<=\S)(?=\*\*\d+d\d+\b)/g,' '));
       if(value)rows.push({label:'',value,kind:'item-prose'});
     }
   }

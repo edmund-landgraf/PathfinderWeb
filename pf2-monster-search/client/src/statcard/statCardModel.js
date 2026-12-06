@@ -172,6 +172,7 @@ export function findStatBlockStart(lines) {
 }
 
 function boldSegments(line) {
+  line = line.replace(/\[\*\*([^*\n]+)\*\*\]\([^)\n]+\)/g,(_,label)=>' **'+label+'**');
   line = line.replace(/^\s*[-*]\s+(?=\*\*)/, "");
   if (!/^\s*\*\*[^*]+\*\*/.test(line)) return null;
   const parts = [];

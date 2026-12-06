@@ -53,6 +53,9 @@ export function equipmentSource(record) {
     if(key==='RawMD'||key==='rawMD')return {raw,key};
     // Normalize the explicit separator and headings lost by flattened imports.
     let text=normalizeRulesMarkup(raw);
+  // Flattened lists can place a bullet immediately before the next bold label.
+  // Move the actual bullet to its own row rather than orphaning it on the prior effect.
+  text=text.replace(/[ \t]+([-*])\s+(?=\*\*[^*\n]+\*\*)/g,'\n$1 ');
     const name=String(record.Name??'').trim();
     // When original variant headings lack levels, retain them as family tiers;
     // do not invent a level or select a tier solely from the parent's level.
@@ -97,7 +100,7 @@ export function splitItemSections(raw) {
   }
   return result.map(s=>({...s,raw:s.lines.join('\n')}));
 }
-const DETAILS=/^(?:Frequency|Trigger|Requirements?|Effect|Cost|Special|Critical Success|Success|Failure|Critical Failure|Saving Throw|Maximum Duration|Onset|Stage \d+(?:\s*\([^)]*\))?|Craft Requirements|Critical Effect)$/i;
+const DETAILS=/^(?:Frequency|Trigger|Requirements?|Effect|Cost|Special|Critical Success|Success|Failure|Critical Failure|Saving Throw|Maximum Duration|Onset|Stage \d+(?:\s*\([^)]*\))?|Craft Requirements|Critical Effect|Benefit|Drawback|Destruction)$/i;
 const TIER=/^(?:Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?=\s|\(|$)/i;
 const SPELL_ALIASES={tradition:'Traditions',bloodline:'Bloodlines',deity:'Deities',domain:'Domains',target:'Targets','spell list':'Spell Lists'};
 const SPELL_EFFECT=/^(?:Willing Living Creature|Undead Creature|Dragon Breath|Tradition Resistance|Two Rounds|Three Rounds)$/i;
@@ -111,6 +114,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false,feat=false}={}) {
     let value=cleanStatText(pending.parts.join(' ').replace(/;\s*$/,'')).replace(/(\d)-\s+(?=foot\b|feet\b)/gi,'$1-');
     if(spell)value=value.replace(/([a-z)])\.(?=[A-Z]|\d+\s)/g,'$1. ').replace(/\bSingle Action(?=jaws\b)/gi,'Single Action ');
     const key=pending.label.toLowerCase();
+    if(!value&&pending.kind==='item-activation')bodyRows.push({label:pending.label,value:'',kind:'item-section'});
     if(value){
       if(key==='traits')traits.push(value);
       else if(key==='source'){if(!source)source=value;}
