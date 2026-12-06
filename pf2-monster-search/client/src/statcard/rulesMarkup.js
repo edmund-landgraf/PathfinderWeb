@@ -56,7 +56,7 @@ export function equipmentSource(record) {
     const name=String(record.Name??'').trim();
     // When original variant headings lack levels, retain them as family tiers;
     // do not invent a level or select a tier solely from the parent's level.
-    const escape=v=>v.replace(/[.*+?^$(){}|[\]\\]/g,'\\export function splitItemSections(raw) {');
+    const escape=v=>v.replace(/[.*+?^$(){}|[\]\\]/g,c=>'\\'+c);
     if(name){
       const base=name.replace(/\s+\([^)]*\)$/,'');
       const variant=new RegExp('[ \\t]{2,}('+escape(base)+'\\s*\\([^\\n()]+\\))\\s+(?=\\*\\*Source\\*\\*)','gi');

@@ -79,7 +79,7 @@ export function creatureCardModel(monster) {
       if(value)rows.push({label:'',value,kind:'item-prose'});
     }
   }
-  const levelKnown=monster.Level!=null||monster.level!=null||Boolean(model.creature);
+  const levelKnown=(monster.Level!=null&&String(monster.Level).trim()!=='')||(monster.level!=null&&String(monster.level).trim()!=='')||Boolean(model.creature);
   return {
     ...model,rows,sourceStatus,levelKnown,
     name: model.name || prepared.Name || 'Creature',
