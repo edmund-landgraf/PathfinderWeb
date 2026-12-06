@@ -52,7 +52,7 @@ export async function auditCatalogRecord(type,record){
     if(!m||!Array.isArray(m.rows)||!Array.isArray(m.traits))throw Error('Invalid model structure');
     if(!name||m.name!==name)add('review','model-name',String(m.name)+' vs '+name);
     if(!m.creature)add('failure','missing-header','Model lacks type/rank header');
-    if(m.sourceStatus==='incomplete')add('review','incomplete-source','No published combat statistics available; description/reference retained.');
+    if(m.sourceStatus==='incomplete')add('review','incomplete-source',m.sourceReference?'Named statistics absent; reference to '+m.sourceReference.baseName+(m.sourceReference.mismatch?' has a level conflict.':' retained; named-specific changes remain unverified.'):'No published combat statistics available; description/reference retained.');
     if(m.levelKnown===false)add('review','missing-level','Creature level is not published in this record.');
     if(!m.rows.length)add(raw?'failure':'review','empty-model','Model has no rules rows');
     if(m.rows.some(x=>typeof x.value!=='string'||typeof x.label!=='string'))add('failure','invalid-row','Non-string label or value');

@@ -4007,6 +4007,7 @@ function MonsterSummaryCard({ monster, options, imageOverride }) {
         </span>}
       </header>
       {showImage && imageUrl && <img className="monsterSummaryImage" src={imageUrl} alt={model.name} />}
+      {showStats && model.sourceReference?.url && <p><a href={model.sourceReference.url} target="_blank" rel="noreferrer">Published base: {model.sourceReference.baseName}</a></p>}
       {showStats && <section className="card1Rules" aria-label="Stat block">
         {model.rows.map((row, index) => <React.Fragment key={row.label + '-' + index}>
           {['AC','Speed'].includes(row.label) && <hr className="card1Divider" />}

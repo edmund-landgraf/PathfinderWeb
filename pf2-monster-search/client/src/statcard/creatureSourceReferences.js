@@ -342,7 +342,8 @@ export function creatureSourceReference(record) {
   const raw=String(record.RawMD??record.rawMD??'');
   if(!raw.toLowerCase().replace(/[^a-z0-9]/g,'').includes(baseName.toLowerCase().replace(/[^a-z0-9]/g,'')))return null;
   const mismatch=expectedLevel!=null&&record.Level!=null&&Number(record.Level)!==expectedLevel;
-  const base=adjustment==='none'&&!mismatch?BASES[baseName]??null:null;
+  const candidate=adjustment==='none'&&!mismatch?BASES[baseName]??null:null;
+  const base=candidate&&Number(candidate.Level)===baseLevel?candidate:null;
   const url=kind&&aonId?'https://2e.aonprd.com/'+kind+'.aspx?ID='+aonId:base?.AonUrl||'';
   return {name,baseName,baseLevel,adjustment,expectedLevel,mismatch,url,base};
 }
