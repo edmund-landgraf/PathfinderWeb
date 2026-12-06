@@ -340,7 +340,6 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
 
   const gatedThumbs = [
     '/api/monsters/1/image/thumb',
-    '/api/user-monsters/1/image/thumb',
     '/api/user-equipment/1/image/thumb'
   ];
   for (const path of gatedThumbs) {
@@ -355,6 +354,10 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
     const asArt = await request(port, path, { ip: '203.0.113.72', cookie: artCookie });
     assert.notEqual(asArt.json?.error, 'Art is disabled', path);
   }
+
+  const publicCustomMonster = await request(port, '/api/user-monsters/1/image/thumb', { ip: '203.0.113.73' });
+  assert.notEqual(publicCustomMonster.json?.error, 'Art is disabled');
+  assert.match(publicCustomMonster.response.headers.get('cache-control') || '', /public|no-store/);
 
   const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   const gifCreate = await request(port, '/api/user-equipment', {
