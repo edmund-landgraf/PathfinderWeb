@@ -1,4 +1,5 @@
 import { spellRankLines } from './spellRankLines.js';
+import { RULE_SUBLABEL } from './ruleSublabels.js';
 import { actionIconGroup, iconLayoutSize, tokenizeStatValue } from "./pf2eActionIcons.js";
 
 const INK = "#171412";
@@ -175,10 +176,11 @@ function headerLayout(name, maxWidth, widthOf) {
 function defenseFragments(rows) {
   const fragments = [];
   for (const label of ["HP", "Immunities", "Weaknesses", "Resistances"]) {
-    const value = rows.find((row) => row.label === label)?.value;
-    if (!String(value ?? "").trim()) continue;
-    if (fragments.length) fragments.push({ text: "; " });
-    fragments.push({ text: label + " ", bold: true }, { text: String(value) });
+    for (const row of rows.filter((row) => row.label === label)) {
+      if (!String(row.value ?? "").trim()) continue;
+      if (fragments.length) fragments.push({ text: "; " });
+      fragments.push({ text: label + " ", bold: true }, { text: String(row.value) });
+    }
   }
   return fragments;
 }
@@ -190,7 +192,7 @@ function displayRows(rows, creatureCard = false) {
   for (const row of rows) {
     const label = row.label;
     const value = String(row.value ?? "").trim();
-    if (!value || label === "Type" || label === "Flavor") continue;
+    if ((!value && row.kind !== "passive") || label === "Type" || label === "Flavor") continue;
     if (["HP", "Immunities", "Weaknesses", "Resistances"].includes(label)) {
       if (!defensesAdded && defenses.length) {
         result.push({ label: "", fragments: defenses, kind: "defense" });
@@ -202,7 +204,7 @@ function displayRows(rows, creatureCard = false) {
       result.push({ label: "", value: value.replace(/,\s*(?=(?:Str|Dex|Con|Int|Wis|Cha)\b)/g, "; "), kind: "abilities" });
       continue;
     }
-    if (creatureCard && /\bSpells$|^Rituals$/i.test(label)) {
+    if (creatureCard && /\b(?:Spells|Rituals)$/i.test(label)) {
       spellRankLines(value).forEach((part, index) => result.push({
         label: index === 0 ? label : "",
         value: part,
@@ -257,7 +259,7 @@ function rowFragments(row, creatureCard = false) {
     for (const part of body.split(/(\*\*[^*]+\*\*)/g).filter(Boolean)) {
       if (part.startsWith("**") && part.endsWith("**")) {
         const label = part.slice(2, -2);
-        if (/^(Trigger|Requirements?|Frequency|Effect|Critical Success|Success|Failure|Critical Failure|Special|Cost)$/i.test(label)) fragments.push({ break: true });
+        if (RULE_SUBLABEL.test(label)) fragments.push({ break: true });
         fragments.push({ text: label, bold: true });
       } else fragments.push({ text: part, keepModifier: row.label === "Skills" });
     }

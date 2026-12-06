@@ -1,4 +1,5 @@
 import { normalizePf2eActionTokens, decodeHtmlEntities } from "./pf2eActionIcons.js";
+import { RULE_SUBLABEL } from "./ruleSublabels.js";
 
 const ABILITY_LABELS = new Set(["Str", "Dex", "Con", "Int", "Wis", "Cha"]);
 const SAVE_LABELS = new Set(["Fort", "Ref", "Will"]);
@@ -9,7 +10,7 @@ const FIELD_LABELS = new Set([
 ]);
 
 function isFieldLabel(label) {
-  return FIELD_LABELS.has(label) || /\bSpells$/i.test(label);
+  return FIELD_LABELS.has(label) || /\b(?:Spells|Rituals)$/i.test(label);
 }
 
 export function tidyStatValue(value) {
@@ -171,6 +172,7 @@ export function findStatBlockStart(lines) {
 }
 
 function boldSegments(line) {
+  line = line.replace(/^\s*[-*]\s+(?=\*\*)/, "");
   if (!/^\s*\*\*[^*]+\*\*/.test(line)) return null;
   const parts = [];
   const marks = line.matchAll(/\*\*([^*]+)\*\*/g);
@@ -223,8 +225,28 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
 
   function flush() {
     if (!pending) return;
-    const value = tidyStatValue(pending.value);
-    if (value) rows.push({ label: pending.label, value, kind: pending.kind });
+    let value = tidyStatValue(pending.value);
+    // AoN uses this spelling for activities with variable costs.
+    value = value.replace(/^(?:Single|One) Action to Three Actions?\b/i, "One to Three Actions");
+    if (pending.kind === "passive" && actionKind(normalizePf2eActionTokens(value)) === "action") pending.kind = "action";
+    if (pending.kind === "action" || pending.kind === "passive") {
+      // Compact HTML imports sometimes omit bold on explicitly delimited sublabels.
+      value = value.replace(/^((?:One to Three Actions?|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction)(?:\s+\([^)]*\))?)\s+(Trigger|Requirements?|Frequency|Effect)\s+/i, "$1 **$2** ")
+        .replace(/;\s+(Trigger|Requirements?|Frequency|Effect)\s+/g, "; **$1** ");
+    }
+    // Demiplane-style inline rows can have only the first label bold.
+    const marker = ABILITY_LABELS.has(pending.label)
+      ? /,\s*(Str|Dex|Con|Int|Wis|Cha)\s+(?=[+−-]?\d)/g
+      : /^(?:AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances)$/.test(pending.label)
+        ? /[;,]\s*(AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances)\s+/g : null;
+    let label = pending.label, cursor = 0;
+    if (marker) for (const match of value.matchAll(marker)) {
+      const part = tidyStatValue(value.slice(cursor, match.index));
+      if (part) rows.push({label, value:part, kind:pending.kind});
+      label = match[1]; cursor = match.index + match[0].length;
+    }
+    const last = tidyStatValue(value.slice(cursor));
+    if (last || pending.kind !== "field") rows.push({label, value:last, kind:pending.kind});
     pending = null;
   }
 
@@ -233,11 +255,26 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
     if (index === start.levelLine) continue;
     if (index > start.index && /^\s*#{1,6}\s+(?:Description|Lore|Recall Knowledge)\b/i.test(line)) break;
     if (index > start.index && /^#{1,3}\s+/.test(line) && LEVEL_ON_HEADING.test(line)) break;
-    const abilityHeading = line.match(/^#{2,6}\s+(.+)$/);
+    const abilityHeading = line.match(/^(#{2,6})\s+(.+)$/);
     if (abilityHeading) {
       flush();
+      const title = cleanInline(abilityHeading[2]);
+      // An AoN creature's next peer heading is supplemental lore or a variant,
+      // not another ability of the base creature. Keep same-name rule references.
+      const headingDepth = lines[start.index].match(/^#+/)?.[0].length ?? 0;
+      if (hasHeading && /^#{1,3}\s+\[/.test(lines[start.index]) && abilityHeading[1].length <= headingDepth) {
+        if (rows.some(row => row.label.toLowerCase() === title.toLowerCase())) {
+          const reference = [];
+          for (let next = index + 1; next < lines.length && !/^#{1,6}\s+/.test(lines[next]); next++) {
+            const text = cleanInline(lines[next]).replace(/^\|\s*|\s*\|$/g, "").replace(/\s*\|\s*/g, " — ");
+            if (text && !/^[-—:\s]+$/.test(text)) reference.push(text);
+          }
+          if (reference.length) rows.push({label:title + " (reference)",value:reference.join("; "),kind:"reference"});
+        }
+        break;
+      }
       beforeSource = false;
-      pending = {label:cleanInline(abilityHeading[1]), value:"", kind:"passive"};
+      pending = {label:title, value:"", kind:"passive"};
       continue;
     }
     if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
@@ -283,9 +320,12 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
           continue;
         }
         // Keep subordinate labels and inline emphasis attached to their owner.
-        if (pending && (/^(Trigger|Requirements?|Frequency|Effect|Critical Success|Success|Failure|Critical Failure|Special|Cost)$/i.test(label) ||
-            (segment !== segments[0] && !isFieldLabel(label)) ||
-            (/\bSpells$|^Rituals$/i.test(pending.label) && /^(?:\d+(?:st|nd|rd|th)|Cantrips?|Constant|At Will)\b/i.test(label)))) {
+        if (pending && /\b(?:Spells|Rituals)$/i.test(pending.label) && /^(?:\d+(?:st|nd|rd|th)|Cantrips?|Constant|At Will)\b/i.test(label)) {
+          pending.value += " - " + label + (value ? " " + value : "");
+          continue;
+        }
+        if (pending && (RULE_SUBLABEL.test(label) ||
+            (segment !== segments[0] && !isFieldLabel(label)))) {
           pending.value += `${pending.value ? " " : ""}**${label}**${value ? " " + value : ""}`;
           continue;
         }
