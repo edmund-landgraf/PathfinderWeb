@@ -175,7 +175,7 @@ function headerLayout(name, maxWidth, widthOf) {
 
 function defenseFragments(rows) {
   const fragments = [];
-  for (const label of ["HP", "Immunities", "Weaknesses", "Resistances"]) {
+  for (const label of ["HP", "Hardness", "Immunities", "Weaknesses", "Resistances"]) {
     for (const row of rows.filter((row) => row.label === label)) {
       if (!String(row.value ?? "").trim()) continue;
       if (fragments.length) fragments.push({ text: "; " });
@@ -193,7 +193,7 @@ function displayRows(rows, creatureCard = false) {
     const label = row.label;
     const value = String(row.value ?? "").trim();
     if ((!value && row.kind !== "passive") || label === "Type" || label === "Flavor") continue;
-    if (["HP", "Immunities", "Weaknesses", "Resistances"].includes(label)) {
+    if (["HP", "Hardness", "Immunities", "Weaknesses", "Resistances"].includes(label)) {
       if (!defensesAdded && defenses.length) {
         result.push({ label: "", fragments: defenses, kind: "defense" });
         defensesAdded = true;

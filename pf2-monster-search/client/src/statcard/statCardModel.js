@@ -5,7 +5,7 @@ const ABILITY_LABELS = new Set(["Str", "Dex", "Con", "Int", "Wis", "Cha"]);
 const SAVE_LABELS = new Set(["Fort", "Ref", "Will"]);
 const FIELD_LABELS = new Set([
   "Perception", "Languages", "Skills", "Str", "Dex", "Con", "Int", "Wis", "Cha",
-  "AC", "Fort", "Ref", "Will", "HP", "Immunities", "Weaknesses", "Resistances",
+  "AC", "Fort", "Ref", "Will", "HP", "Hardness", "Immunities", "Weaknesses", "Resistances",
   "Speed", "Melee", "Ranged", "Items", "Spells", "Rituals",
 ]);
 
@@ -105,7 +105,7 @@ export function structuredStatCardModel(row) {
   addRow(rows, "Ref", signed(row?.Reflex ?? row?.reflex));
   addRow(rows, "Will", signed(row?.Will ?? row?.will));
   addRow(rows, "HP", readableValue(row?.HP ?? row?.hp));
-  for (const label of ["Immunities", "Weaknesses", "Resistances", "Speed", "Items"]) {
+  for (const label of ["Hardness", "Immunities", "Weaknesses", "Resistances", "Speed", "Items"]) {
     addRow(rows, label, readableValue(row?.[label] ?? row?.[label.toLowerCase()]));
   }
   const level = row?.Level ?? row?.level;
@@ -142,7 +142,7 @@ export function apiStatCardModel(row) {
 const LEVEL_NUMBER = "[-+\\u2212\\u2013]?\\d+";
 const LEVEL_ON_HEADING = new RegExp(`\\b(?:Creature|Hazard|NPC)\\s+${LEVEL_NUMBER}\\b`, "i");
 const LEVEL_ON_OWN_LINE = new RegExp(`^(?:Creature|Hazard|NPC|Level)\\s+${LEVEL_NUMBER}\\b`, "i");
-const STAT_FIELD_LINE = /^\s*\*\*(?:Perception|Languages|Skills|Str|Dex|Con|Int|Wis|Cha|AC|Fort|Ref|Will|HP|Speed|Melee|Ranged|Source|Immunities|Weaknesses|Resistances)\*\*/i;
+const STAT_FIELD_LINE = /^\s*\*\*(?:Perception|Languages|Skills|Str|Dex|Con|Int|Wis|Cha|AC|Fort|Ref|Will|HP|Hardness|Speed|Melee|Ranged|Source|Immunities|Weaknesses|Resistances)\*\*/i;
 
 function nextContentIndex(lines, index) {
   let next = index + 1;
@@ -228,6 +228,10 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
     let value = tidyStatValue(pending.value);
     // AoN uses this spelling for activities with variable costs.
     value = value.replace(/^(?:Single|One) Action to Three Actions?\b/i, "One to Three Actions");
+    // Explicit variable-cost damage tiers are labels, not extra action icons.
+    if (/^One to Three Actions\b/i.test(value)) {
+      value = value.replace(/\s+(Single Action|One Action|Two Actions|Three Actions)\s+(?=\d+d\d+)/gi, " **$1** ");
+    }
     if (pending.kind === "passive" && actionKind(normalizePf2eActionTokens(value)) === "action") pending.kind = "action";
     if (pending.kind === "action" || pending.kind === "passive") {
       // Compact HTML imports sometimes omit bold on explicitly delimited sublabels.
@@ -237,8 +241,8 @@ export function rawMdStatCardModel(rawMd, fallbackName) {
     // Demiplane-style inline rows can have only the first label bold.
     const marker = ABILITY_LABELS.has(pending.label)
       ? /,\s*(Str|Dex|Con|Int|Wis|Cha)\s+(?=[+−-]?\d)/g
-      : /^(?:AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances)$/.test(pending.label)
-        ? /[;,]\s*(AC|Fort|Ref|Will|HP|Immunities|Weaknesses|Resistances)\s+/g : null;
+      : /^(?:AC|Fort|Ref|Will|HP|Hardness|Immunities|Weaknesses|Resistances)$/.test(pending.label)
+        ? /[;,]\s*(AC|Fort|Ref|Will|HP|Hardness|Immunities|Weaknesses|Resistances)\s+/g : null;
     let label = pending.label, cursor = 0;
     if (marker) for (const match of value.matchAll(marker)) {
       const part = tidyStatValue(value.slice(cursor, match.index));
