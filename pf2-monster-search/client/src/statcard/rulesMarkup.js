@@ -45,6 +45,29 @@ export function normalizeRulesMarkup(raw) {
   if(/<(?:p|div|span|strong|b|tooltip|br|hr|li)\b/i.test(s))s=htmlStatBlockToText(s);
   return s.trim();
 }
+// The latest imports can have no RawMD but retain full flattened RawText/RawHtml.
+export function equipmentSource(record) {
+  for(const key of ['RawMD','rawMD','RawHtml','RawText','Description','Summary']){
+    const raw=record?.[key];
+    if(typeof raw!=='string'||!raw.trim())continue;
+    if(key==='RawMD'||key==='rawMD')return {raw,key};
+    // Normalize the explicit separator and headings lost by flattened imports.
+    let text=normalizeRulesMarkup(raw);
+    const name=String(record.Name??'').trim();
+    // When original variant headings lack levels, retain them as family tiers;
+    // do not invent a level or select a tier solely from the parent's level.
+    const escape=v=>v.replace(/[.*+?^$(){}|[\]\\]/g,'\\export function splitItemSections(raw) {');
+    if(name){
+      const base=name.replace(/\s+\([^)]*\)$/,'');
+      const variant=new RegExp('[ \\t]{2,}('+escape(base)+'\\s*\\([^\\n()]+\\))\\s+(?=\\*\\*Source\\*\\*)','gi');
+      text=text.replace(variant,'\n\n## $1\n\n');
+    }
+    text=text.replace(/[ \t]+---[ \t]+/g,'\n\n---\n\n');
+    text=text.replace(/^(\[[^\]\n]+\]\([^)\n]+\))[ \t]+(?:May contain spoilers from .*?[ \t]{2,})?(?=\*\*Source\*\*)/i,'# $1\n\n');
+    return {raw:text,key};
+  }
+  return {raw:'',key:''};
+}
 export function splitItemSections(raw) {
   const lines=normalizeRulesMarkup(raw).split('\n');
   const result=[{name:'',level:'',kind:'Item',lines:[]}];
@@ -62,7 +85,7 @@ export function splitItemSections(raw) {
       const separate=lines[next]?.trim().match(/^(Item|Weapon|Armor|Shield)\s+(\d+\+?)$/i);
       const level=same?.[3]||separate?.[2]||'';
       const kind=same?.[2]||separate?.[1]||'Item';
-      if(heading[1]==='#'||level){
+      if(heading[1]==='#'||level||(heading[1]==='##'&&/^.+\s+\([^)]*\)$/.test(cleanStatText(title)))){
         if(heading[1]==='##'){section={name:'',level:'',lines:[]};result.push(section);}
         section.name=same?.[1]||cleanStatText(title);section.level=level;section.kind=kind;
         i=level&&!same?next:next-1;continue;

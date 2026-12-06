@@ -1,4 +1,4 @@
-import { apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
+import { cleanStatText, apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
 import { splitCreatureCardMarkdown } from '../markdownExtract.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
 
@@ -19,6 +19,31 @@ function withCreatureHeading(monster) {
   return `## ${name} Creature ${level}\n\n${traits.join('\n')}\n\n${body}`.trim();
 }
 
+// Peer sections are explicitly supplemental; never merge their attacks or defenses
+// into the base stat block. Include pre-stat variants and post-stat sidebars.
+export function creatureSupplementalSections(raw) {
+  const lines=String(raw??'').replace(/\r\n?/g,'\n').split('\n');
+  const start=lines.findIndex(l=>/^#{1,3}\s+\[.*\b(?:Creature|NPC|Hazard)\s+[-−–]?\d+/i.test(l));
+  if(start<0)return [];
+  const depth=lines[start].match(/^#+/)[0].length;
+  const sections=[];
+  let active=null;
+  for(let i=0;i<lines.length;i++){
+    if(i===start){active=null;continue;}
+    const h=lines[i].match(/^\s*(#{1,6})\s+(.+)$/);
+    if(h&&h[1].length===depth){
+      active={title:cleanStatText(h[2]),lines:[]};
+      if(!/^(?:Description|Lore|Recall Knowledge)$/i.test(active.title))sections.push(active);
+      else active=null;
+    }else if(active)active.lines.push(lines[i]);
+  }
+  return sections.map(x=>({...x,raw:x.lines.join('\n').trim()})).filter(x=>x.raw);
+}
+function incompleteDescription(raw) {
+  return String(raw??'').replace(/\r\n?/g,'\n').split('\n')
+    .filter(l=>l.trim()&&!/^\s*(?:#|-\s+|\*\*Source\*\*|---|!\[)/.test(l))
+    .map(cleanStatText).filter(Boolean).join(' ');
+}
 export function creatureCardModel(monster) {
   const prepared = { ...monster, RawMD: withCreatureHeading(monster) };
   const model = apiStatCardModel(prepared);
@@ -34,10 +59,31 @@ export function creatureCardModel(monster) {
       traits.push(trait);
     });
   }
+  const original=monster.RawMD??monster.rawMD??'';
+  const baseRows=model.rows;
+  const hasMechanics=baseRows.some(r=>!['Variant','Source'].includes(r.label)&&r.value);
+  const supplemental=creatureSupplementalSections(original);
+  const rows=[...baseRows];
+  let sourceStatus='complete';
+  if(!hasMechanics){
+    sourceStatus='incomplete';
+    const description=incompleteDescription(original);
+    rows.push({label:'Source status',value:'Published combat statistics are not available in this record. Do not use as a complete combat stat block.',kind:'reference'});
+    if(description)rows.push({label:'Published description / reference',value:description,kind:'reference'});
+  }
+  for(const sec of supplemental){
+    // Retain labels and paragraphs as supplied, scoped under a single supplemental heading.
+    rows.push({label:'Supplemental — '+sec.title,value:'',kind:'item-section'});
+    for(const paragraph of sec.raw.split(/\n\s*\n/)){
+      const value=cleanStatText(paragraph.replace(/^#{1,6}\s+/gm,'').replace(/^\s*-\s+/gm,''));
+      if(value)rows.push({label:'',value,kind:'item-prose'});
+    }
+  }
+  const levelKnown=monster.Level!=null||monster.level!=null||Boolean(model.creature);
   return {
-    ...model,
+    ...model,rows,sourceStatus,levelKnown,
     name: model.name || prepared.Name || 'Creature',
-    creature: model.creature || (prepared.Level != null ? `Creature ${prepared.Level}` : ''),
+    creature: model.creature || (prepared.Level != null ? `Creature ${prepared.Level}` : 'Creature (level unknown)'),
     traits
   };
 }

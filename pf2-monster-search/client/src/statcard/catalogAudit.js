@@ -4,7 +4,7 @@ import { card1Model } from './card1Model.js';
 import { equipmentModel, buildPf2EquipmentStatCardSvg } from './buildPf2EquipmentStatCard.js';
 import { spellModel, featModel, buildAonSpellHtml, buildAonFeatHtml, buildPf2SpellStatCardSvg, buildPf2FeatStatCardSvg } from './buildPf2RulesStatCard.js';
 import { cleanStatText } from './statCardModel.js';
-import { splitItemSections } from './rulesMarkup.js';
+import { splitItemSections, equipmentSource } from './rulesMarkup.js';
 import { splitCreatureCardMarkdown, looksLikeHtmlStatBlock, htmlStatBlockToText } from '../markdownExtract.js';
 
 export const CATALOG_TYPES=['monster','item','spell','feat'];
@@ -40,18 +40,20 @@ export async function auditCatalogRecord(type,record){
   const id=record[idFields[type]]??record.id;
   const name=record.Name??record.name??'';
   if(!builders[type])throw Error('Unsupported catalog type '+type);
-  const raw=rawText(record);
+  const raw=type==='item'?equipmentSource(record).raw:rawText(record);
   // Monster detail API performs this exact HTML conversion. Other rules models
   // accept their source as-is; do not silently replace missing RawMD for them.
   let r=record;
   if(type==='monster'&&typeof r.RawMD==='string'&&looksLikeHtmlStatBlock(r.RawMD))r={...r,RawMD:htmlStatBlockToText(r.RawMD)};
-  if(!String(record.RawMD??record.rawMD??'').trim())add('review','missing-raw-md',raw?'Alternate source available; check fallback.':'No textual source available.');
+  if(!String(record.RawMD??record.rawMD??'').trim()&&!(type==='item'&&['RawHtml','RawText'].includes(equipmentSource(record).key)))add('review','missing-raw-md',raw?'Alternate source available; check fallback.':'No textual source available.');
   try{
     const [modelBuilder,svgBuilder,htmlBuilder]=builders[type];
     const m=modelBuilder(r);
     if(!m||!Array.isArray(m.rows)||!Array.isArray(m.traits))throw Error('Invalid model structure');
     if(!name||m.name!==name)add('review','model-name',String(m.name)+' vs '+name);
     if(!m.creature)add('failure','missing-header','Model lacks type/rank header');
+    if(m.sourceStatus==='incomplete')add('review','incomplete-source','No published combat statistics available; description/reference retained.');
+    if(m.levelKnown===false)add('review','missing-level','Creature level is not published in this record.');
     if(!m.rows.length)add(raw?'failure':'review','empty-model','Model has no rules rows');
     if(m.rows.some(x=>typeof x.value!=='string'||typeof x.label!=='string'))add('failure','invalid-row','Non-string label or value');
     if(m.rows.some(x=>x.value==='-'||/\s-$/.test(x.value)))add('review','stray-list-marker','A row contains an isolated/trailing list marker');
