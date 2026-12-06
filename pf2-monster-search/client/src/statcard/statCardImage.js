@@ -198,9 +198,22 @@ function displayRows(rows, creatureCard = false) {
     if (creatureCard && /\bSpells$/i.test(label)) {
       // Only split at explicit rank headings, never at commas inside spell lists.
       const rank = /(?:\s*[-–—;]\s*|\s+)(?=(?:Cantrips?\b|\d+(?:st|nd|rd|th)\b))/gi;
-      const parts = value.split(rank).filter(Boolean);
+      const parts = [];
+      let depth = 0;
+      let cursor = 0;
+      let scanned = 0;
+      for (const match of value.matchAll(rank)) {
+        for (; scanned < match.index; scanned++) {
+          if (value[scanned] === "(") depth++;
+          if (value[scanned] === ")") depth = Math.max(0, depth - 1);
+        }
+        if (depth !== 0) continue;
+        parts.push(value.slice(cursor, match.index));
+        cursor = match.index + match[0].length;
+      }
+      parts.push(value.slice(cursor));
       // Do not separate a cantrip rank from its heading.
-      parts.forEach((part, index) => result.push({
+      parts.filter((part) => part.trim()).forEach((part, index) => result.push({
         label: index === 0 ? label : "",
         value: part.trim(),
         kind: "spell-list",
@@ -307,7 +320,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const creatureWidth = creatureType ? widthOf(creatureType.toUpperCase(), creatureSize, true) : 0;
   const title = headerLayout(String(name ?? "").toUpperCase(), Math.max(50, topRight - titleLeft - creatureWidth - 14), widthOf);
   if (header) content.push(textNode({ x: titleLeft, y: 20, text: header, size: 12, weight: "700" }));
-  title.lines.forEach((line, index) => content.push(`<text id="${index ? "stat-card-title-continuation" : "stat-card-title"}" x="${titleLeft}" y="${45 + index * 22}" font-family="Arial, Helvetica, sans-serif" font-size="${title.size}" font-weight="700" fill="${INK}">${escapeXml(line)}</text>`));
+  title.lines.forEach((line, index) => content.push(`<text id="${index ? "stat-card-title-continuation-" + index : "stat-card-title"}" x="${titleLeft}" y="${45 + index * 22}" font-family="Arial, Helvetica, sans-serif" font-size="${title.size}" font-weight="700" fill="${INK}">${escapeXml(line)}</text>`));
   if (creatureType) content.push(`<text id="stat-card-creature" x="${topRight}" y="45" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="${creatureSize}" font-weight="700" fill="${INK}">${escapeXml(creatureType.toUpperCase())}</text>`);
 
   let y = 72 + Math.max(0, title.lines.length - 1) * 22;

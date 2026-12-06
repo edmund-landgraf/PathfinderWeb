@@ -63,7 +63,7 @@ function readableValue(value) {
     const entries = Object.entries(value).filter(([, amount]) => amount != null && amount !== "");
     return entries.map(([name, amount]) => `${name} ${readableValue(amount)}`).join(", ");
   }
-  const raw = tidyStatValue(value);
+  const raw = String(value).trim();
   if (!raw || raw === "." || /^and weaknesses\.?$/i.test(raw) || raw === "{}") return "";
   try {
     const parsed = JSON.parse(raw);
@@ -71,7 +71,7 @@ function readableValue(value) {
   } catch {
     // Plain stat text, not JSON.
   }
-  return raw;
+  return tidyStatValue(raw);
 }
 
 function addRow(rows, label, value, kind = "field") {
@@ -186,7 +186,7 @@ function boldSegments(line) {
 }
 
 function actionKind(rest) {
-  return /(?:Single Action|Two Actions|Three Actions|Free Action|Reaction|◆|◇|↻|↺)/i.test(rest) ? "action" : "passive";
+  return /^(?:One to Three Actions?|Single Action|One Action|Two Actions?|Three Actions?|Free Action|Reaction|◆{1,3}|◇|↻|↺|>{1,3}|[123])(?=\s|$)/i.test(rest.trim()) ? "action" : "passive";
 }
 
 function parseHeader(line, fallbackName, followingLine = "") {
@@ -209,7 +209,7 @@ function traitWords(text) {
 }
 
 export function rawMdStatCardModel(rawMd, fallbackName) {
-  const lines = String(rawMd ?? "").replace(/\r/g, "").split("\n");
+  const lines = String(rawMd ?? "").replace(/\r\n?/g, "\n").split("\n");
   const start = findStatBlockStart(lines);
   if (!start) return model(fallbackName, "", [], "", []);
   const hasHeading = /^#{1,3}\s+/.test(lines[start.index]);

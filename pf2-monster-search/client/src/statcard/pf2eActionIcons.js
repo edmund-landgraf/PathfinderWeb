@@ -57,7 +57,7 @@ export function decodeHtmlEntities(value) {
       const key = String(entity);
       if (key[0] === "#") {
         const code = key[1] === "x" || key[1] === "X" ? Number.parseInt(key.slice(2), 16) : Number(key.slice(1));
-        return Number.isInteger(code) && code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : match;
+        return Number.isInteger(code) && (code === 9 || code === 10 || code === 13 || code >= 32) && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : match;
       }
       return NAMED_ENTITIES[key.toLocaleLowerCase()] ?? match;
     });
@@ -111,8 +111,8 @@ export function tokenizeStatValue(value, { context = "legacy" } = {}) {
   // For creature cards, textual action costs are only metadata at the
   // beginning of an action/strike row; ordinary prose must stay literal.
   const matches = context === "legacy" ? actionMatches(text) : [
-    ...text.matchAll(GLYPH_PHRASE),
-    ...(context === "heading" ? [...text.matchAll(ACTION_PHRASE), ...text.matchAll(REACTION_PHRASE), ...text.matchAll(BARE_ACTION_PHRASE)].filter((match) => match.index === 0) : []),
+    ...text.matchAll(GLYPH_PHRASE).filter((match) => context === "heading" || !/^>+$/.test(match[0])),
+    ...(context === "heading" ? [...text.matchAll(ACTION_PHRASE), ...text.matchAll(/\breaction\b/gi), ...text.matchAll(/^[123](?=\s|$)/g)].filter((match) => match.index === 0) : []),
   ].sort((a, b) => a.index - b.index);
   const tokens = [];
   let cursor = 0;
