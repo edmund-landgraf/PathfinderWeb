@@ -129,7 +129,7 @@ export function spellModel(spell) {
   addRow(rows,'Duration',f.duration||(/^\d+$/.test(duration)?duration+' (source duration details unavailable)':duration));
   for(const label of ['Bloodlines','Deities','Domains'])addRow(rows,label,f[label.toLowerCase()]);
   rows.push(...markup.bodyRows);
-  return {name:field(spell,'Name')||'Spell',creature:cantrip?'Cantrip':(rank!=null&&String(rank).trim()!==''?(/focus/i.test(spellType)?'Focus ':'Spell ')+rank:(/focus/i.test(spellType)?'Focus':'Spell')),traits,rows,source:sourceText(spell)||markup.source};
+  return {name:field(spell,'Name')||'Spell',creature:cantrip?'Cantrip':(rank!=null&&String(rank).trim()!==''?(/focus/i.test(spellType)?'Focus ':'Spell ')+rank:(/focus/i.test(spellType)?'Focus':'Spell')),traits,rows,source:markup.source||sourceText(spell)};
 }
 
 export function buildPf2FeatStatCardSvg(feat, artFile) {

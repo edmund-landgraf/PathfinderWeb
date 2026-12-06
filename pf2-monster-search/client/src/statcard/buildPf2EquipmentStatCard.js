@@ -31,7 +31,7 @@ export function equipmentModel(item) {
   const traits=traitList(field(item,'Rarity'),field(item,'Traits'),...parent.traits,...(variant?.traits||[]));
   const rows=[];
   const add=(label,...values)=>addRow(rows,label,values.find(v=>v!==undefined&&v!==null&&String(v).trim()!=='')||'');
-  add('Price',variant?.fields.price,field(item,'PriceText'),parent.fields.price,copperPrice(field(item,'PriceCp')));
+  add('Price',variant?.fields.price,parent.fields.price,field(item,'PriceText'),copperPrice(field(item,'PriceCp')));
   add('Bulk',fields.bulk,field(item,'BulkText'),field(item,'BulkValue'));
   add('Usage',fields.usage,field(item,'Usage'));
   add('Hands',fields.hands,field(item,'Hands'));
@@ -62,7 +62,7 @@ export function equipmentModel(item) {
     for(const [key,value] of Object.entries(parsed.fields))if(!['item','traits','source'].includes(key))addRow(rows,key.replace(/\b\w/g,c=>c.toUpperCase()),value,'item-detail');
     rows.push(...parsed.bodyRows);
   }
-  return {name,creature:levelLabel,traits,rows,source:sourceText(item)||variant?.source||parent.source};
+  return {name,creature:levelLabel,traits,rows,source:variant?.source||parent.source||sourceText(item)};
 }
 export async function buildPf2EquipmentStatCardSvg(item,artFile) {
   const model=equipmentModel(item);

@@ -27,7 +27,7 @@ export function traitList(...values) {
 }
 export function sourceText(record) {
   const book=field(record,'SourceBook'),page=field(record,'SourcePage');
-  return [book,page?'pg. '+page:''].filter(Boolean).join(' ');
+  return book?[book,page?'pg. '+page:''].filter(Boolean).join(' '):'';
 }
 // Preserve custom AoN title metadata and traits before stripping wrapper tags.
 export function normalizeRulesMarkup(raw) {
@@ -84,7 +84,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
     if(value){
       if(key==='traits')traits.push(value);
       else if(key==='source'){if(!source)source=value;}
-      else if(key==='item'||key==='spell'||key==='focus'||key==='cantrip')level=value;
+      else if(pending.kind==='field'&&/^(?:item|spell|focus|cantrip)$/.test(key)) { level=value; fields[key]=value; }
       else if(pending.kind==='field'){
         // Keep repeated header labels rather than silently overwriting.
         if(fields[key]&&fields[key]!==value)fields[key]+='; '+value;
@@ -97,7 +97,7 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
   // Separate only explicit recognized labels. Inline emphasized spell names stay intact.
   text=text.replace(/\*\*([^*\n]+)\*\*/g,(whole,label,offset,str)=>{
     const key=label.trim().replace(/:$/,'').toLowerCase();
-    const known=header.has(key)||DETAILS.test(label)||ACTION.test(label)||/^heightened\b/i.test(label);
+    const known=header.has(key)||DETAILS.test(label)||ACTION.test(label)||/^heightened\b/i.test(label)||(!spell&&/^(?:cantrips?|\d+(?:st|nd|rd|th))$/i.test(key));
     return known&&offset>0&&str[offset-1]!=='\n'?'\n'+whole:whole;
   });
   const lines=text.split('\n');
@@ -126,11 +126,12 @@ export function parseCardMarkup(raw,headerLabels,{spell=false}={}) {
       let label=bold[1].trim().replace(/:$/,'');
       if(/^Target$/i.test(label))label='Targets';
       const key=label.toLowerCase();
-      const isHeader=header.has(key)||/^(?:traits|source|item|spell|focus|cantrip)$/.test(key);
+      const rankLine=!spell&&/^(?:cantrips?|\d+(?:st|nd|rd|th))$/i.test(key);
+      const isHeader=!rankLine&&(header.has(key)||/^(?:traits|source|item|spell|focus|cantrip)$/.test(key));
       const detail=DETAILS.test(label),activation=ACTION.test(label),height=/^heightened\b/i.test(label);
-      if(isHeader||detail||activation||height){
+      if(isHeader||detail||activation||height||rankLine){
         flush();
-        const kind=activation?'item-activation':height?'item-heightened':detail&&!isHeader?'item-detail':'field';
+        const kind=activation?'item-activation':height?'item-heightened':rankLine?'item-detail':detail&&!isHeader?'item-detail':'field';
         pending={label,parts:[bold[2]],kind};continue;
       }
     }
