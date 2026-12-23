@@ -93,14 +93,18 @@ export async function sanitizeImage(buf, { maxBytes, maxDimension, intakeBytes }
   const native = { png: 'png', jpeg: 'jpeg', webp: 'webp' }[meta.format];
   const longest = Math.max(meta.width, meta.height);
   const fitEdge = Math.min(maxDimension, longest);
+  // Opaque custom art: store large uploads as WebP so thumbnails stay small in SQL.
+  const preferWebp = !transparent && (longest >= 512 || buf.length >= 256 * 1024);
+  const firstFormat = transparent ? native : (preferWebp ? 'webp' : native);
+  const firstType = transparent ? type : (preferWebp ? 'image/webp' : type);
   let out;
   try {
-    out = await renderImage(buf, opts, { edge: fitEdge, format: native, quality: 88 });
+    out = await renderImage(buf, opts, { edge: fitEdge, format: firstFormat, quality: 88 });
   } catch {
     throw fail('Image could not be re-encoded.', 415);
   }
   if (out.data.length <= maxBytes) {
-    return { buffer: out.data, contentType: type, width: out.info.width, height: out.info.height, transparent };
+    return { buffer: out.data, contentType: firstType, width: out.info.width, height: out.info.height, transparent };
   }
 
   const edges = [...new Set([fitEdge, 2048, 1600, 1200, 800].filter((edge) => edge <= fitEdge && edge > 0))];

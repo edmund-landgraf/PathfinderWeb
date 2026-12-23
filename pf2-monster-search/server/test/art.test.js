@@ -99,6 +99,17 @@ test('compresses a bulky image under maxBytes', async () => {
   assert.ok(out.width <= 480 && out.height <= 480);
 });
 
+test('large opaque uploads are stored as WebP', async () => {
+  const raw = Buffer.alloc(1600 * 1200 * 3);
+  for (let i = 0; i < raw.length; i += 1) raw[i] = (i * 11) & 255;
+  const jpeg = await sharp(raw, { raw: { width: 1600, height: 1200, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+  assert.ok(jpeg.length >= 256 * 1024);
+  const out = await sanitizeImage(jpeg, LIMITS);
+  assert.equal(out.contentType, 'image/webp');
+  assert.equal(sniffImageType(out.buffer), 'image/webp');
+  assert.ok(out.buffer.length < jpeg.length);
+});
+
 test('decodeUploadBody ignores declared MIME', async () => {
   const b = await png();
   const buf = decodeUploadBody({ imageDataUrl: `data:image/svg+xml;base64,${b.toString('base64')}` }, LIMITS.maxBytes);

@@ -28,10 +28,20 @@ process.env.ENABLE_ART = 'false';
 process.env.ENABLE_ART_PWD = ART_PASSWORD;
 process.env.DEBUG_SQL = '';
 process.env.TRUST_PROXY_HOPS = '1';
-process.env.SQL_TRUSTED_CONNECTION = 'false';
-process.env.SQL_USER = 'unused';
-process.env.SQL_PASSWORD = 'unused';
-process.env.SQL_SERVER = '127.0.0.1';
+// Full-route checks that write custom creatures need a real database. On Windows dev
+// boxes use integrated security; in CI skip the SQL-dependent tail of the suite.
+const sqlIntegration = process.env.CI !== 'true' && process.platform === 'win32';
+if (sqlIntegration) {
+  process.env.SQL_TRUSTED_CONNECTION = 'true';
+  process.env.SQL_SERVER = process.env.SQL_SERVER || 'localhost';
+  delete process.env.SQL_USER;
+  delete process.env.SQL_PASSWORD;
+} else {
+  process.env.SQL_TRUSTED_CONNECTION = 'false';
+  process.env.SQL_USER = 'unused';
+  process.env.SQL_PASSWORD = 'unused';
+  process.env.SQL_SERVER = '127.0.0.1';
+}
 process.env.SQL_CONNECTION_TIMEOUT_MS = '1500';
 delete process.env.ART_COOKIE_SECRET;
 
@@ -55,7 +65,13 @@ async function request(port, path, { method = 'GET', ip = '203.0.113.10', body, 
   });
   const text = await response.text();
   let json = null;
-  if (text) json = JSON.parse(text);
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // Image bytes and other non-JSON bodies are expected on /image routes.
+    }
+  }
   return { response, text, json };
 }
 
@@ -338,6 +354,10 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
     process.env.ADMIN_COOKIE_SECRET = previousCookie;
   }
 
+  if (!sqlIntegration) {
+    return;
+  }
+
   const gatedThumbs = [
     '/api/monsters/1/image/thumb',
     '/api/user-equipment/1/image/thumb'
@@ -357,7 +377,10 @@ test('unlock routes, cookies, and custom-content writes', async (t) => {
 
   const publicCustomMonster = await request(port, '/api/user-monsters/1/image/thumb', { ip: '203.0.113.73' });
   assert.notEqual(publicCustomMonster.json?.error, 'Art is disabled');
-  assert.match(publicCustomMonster.response.headers.get('cache-control') || '', /public|no-store/);
+  if (publicCustomMonster.response.status === 200) {
+    assert.match(publicCustomMonster.response.headers.get('content-type') || '', /^image\//);
+  }
+  assert.match(publicCustomMonster.response.headers.get('cache-control') || '', /public|no-store/i);
 
   const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   const gifCreate = await request(port, '/api/user-equipment', {
