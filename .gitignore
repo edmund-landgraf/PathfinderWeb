@@ -18,3 +18,6 @@ main-patched.jsx
 pf2-monster-search/images/*.png
 pf2-monster-search/client/public/images/
 pf2-monster-search/docs/pf2-schema.png
+
+# Local AMBA vs PF2 stat-block comparison reports (npm run test:statcard)
+pf2-monster-search/.statblock-compare/
