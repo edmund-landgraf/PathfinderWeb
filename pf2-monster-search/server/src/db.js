@@ -91,19 +91,21 @@ export async function getPool() {
         ? 'Authentication: Windows Integrated Security'
         : `Authentication: SQL Login (${process.env.SQL_USER})`
     );
-    console.log(
-      `Server: ${config.server || process.env.SQL_SERVER}`
-    );
-    console.log(
-      `Database: ${config.database || process.env.SQL_DATABASE}`
-    );
+    console.log(`Server: ${process.env.SQL_SERVER || 'localhost'}`);
+    console.log(`Database: ${process.env.SQL_DATABASE || 'PathfinderUtil'}`);
     console.log('=======================================');
 
-    poolPromise = sql.connect(config).catch((err) => {
-      poolPromise = null;
-      console.error(err);
-      throw err;
-    });
+    poolPromise = sql
+      .connect(config)
+      .then((pool) => {
+        console.log('SQL Server connected.');
+        return pool;
+      })
+      .catch((err) => {
+        poolPromise = null;
+        console.error('SQL Server connection failed:', err?.message || err);
+        throw err;
+      });
   }
 
   return poolPromise;

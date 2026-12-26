@@ -60,6 +60,8 @@ dotenv.config({
 
 const app = express();
 const port = Number(process.env.PORT || 3333);
+/** Keeps the HTTP listener alive for the process lifetime (see startServer). */
+let httpServer = null;
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const clientDistDir = join(rootDir, 'client', 'dist');
 
@@ -4328,7 +4330,16 @@ async function startServer() {
     await sleep(750);
   }
 
-  await new Promise((resolve, reject) => {
+  try {
+    await getPool();
+  } catch (err) {
+    console.error(
+      'SQL Server is not reachable; API requests will fail until the database is available.',
+      err?.message || err
+    );
+  }
+
+  httpServer = await new Promise((resolve, reject) => {
     const server = app.listen(port, () => {
       console.log(`PF2 search listening on http://localhost:${port}`);
       if (existsSync(clientDistDir)) {
@@ -4377,6 +4388,9 @@ const isDirectRun = process.argv[1]
   && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isDirectRun) {
+  process.on('unhandledRejection', (err) => {
+    console.error('Unhandled rejection:', err);
+  });
   startServer().catch((err) => {
     console.error(err);
     process.exit(1);
