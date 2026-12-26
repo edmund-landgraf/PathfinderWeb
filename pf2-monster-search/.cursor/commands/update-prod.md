@@ -11,12 +11,14 @@ App path: `~/node-sites/pf2-search/pf2-monster-search`
 PM2 process: `pf2-api`
 Live site: `https://pf2.unwhelm.online`
 
-`updates.json` is generated on build and is often dirty on the VPS. Discard it before `git pull`.
+`updates.json` is generated on build and is often dirty on the VPS. Discard it before `git pull`. If pull refuses because of other local edits to tracked files, `git checkout --` those paths (or stash) — do not commit VPS-only drift.
+
+**Node 24** is required for `npm run build` (Vite 8). PM2 already runs `pf2-api` with nvm Node 24; load nvm for install/build too. System `/usr/bin/node` (18.x) will fail the client build.
 
 One line:
 
 ```bash
-cd ~/node-sites/pf2-search && git checkout -- pf2-monster-search/client/public/updates.json 2>/dev/null; git pull && cd pf2-monster-search && npm run install:all && npm run build && pm2 restart pf2-api
+cd ~/node-sites/pf2-search && git checkout -- pf2-monster-search/client/public/updates.json 2>/dev/null; git pull --ff-only && cd pf2-monster-search && source ~/.nvm/nvm.sh && nvm use 24 && npm run install:all && npm run build && pm2 restart pf2-api
 ```
 
 After restart, they can confirm with:
