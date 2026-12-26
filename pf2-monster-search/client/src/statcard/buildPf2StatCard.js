@@ -1,6 +1,7 @@
 import { cleanStatText, apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statBlockHeadingDepth, statCardRowsFromModel } from './statCardModel.js';
 import { splitCreatureCardMarkdown, looksLikeHtmlStatBlock, htmlStatBlockToText } from '../markdownExtract.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
+import { CREATURE_STAT_CARD_WIDTH } from './statCardLayout.js';
 import { creatureSourceReference } from './creatureSourceReferences.js';
 
 function withCreatureHeading(monster) {
@@ -133,6 +134,6 @@ export async function buildPf2StatCardSvg(monster, artFile) {
     artFile,
     source: model.source,
     creatureCard: true,
-    width: 700
+    width: CREATURE_STAT_CARD_WIDTH
   });
 }

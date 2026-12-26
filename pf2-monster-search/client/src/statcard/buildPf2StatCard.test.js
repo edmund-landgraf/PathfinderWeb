@@ -2,8 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { creatureCardModel, creatureSupplementalSections, supplementalSectionRows, buildPf2StatCardSvg } from './buildPf2StatCard.js';
+import { CREATURE_STAT_CARD_WIDTH } from './statCardLayout.js';
 
 globalThis.File ??= File;
+
+test('creature Card 2 SVG uses the wider default layout width', async () => {
+  const file = await buildPf2StatCardSvg({ Name: 'Width', Level: 1, RawMD: '## Width Creature 1\n\n**HP** 8' });
+  assert.equal(file.statCardWidth, CREATURE_STAT_CARD_WIDTH);
+  assert.match(await file.text(), new RegExp(`width=\\\"${CREATURE_STAT_CARD_WIDTH}\\\"`));
+});
 
 test('peer creature headings without AoN links become supplemental sections', () => {
   const raw = '# Scout\n\nA note that mentions Creature 2 in prose.\n\n## Scout Creature 8\n\n**Melee** spear +18; **Damage** 1d8 piercing\n\n## Veteran Scout Creature 10\n\n**Melee** longspear +20; **Damage** 1d10+6 piercing';

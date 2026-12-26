@@ -2220,7 +2220,8 @@ tr { cursor: pointer; }
 }
 
 .pf2-card2-sheet {
-  width: min(700px, 100%);
+  width: fit-content;
+  max-width: calc(100vw - 56px);
   flex: 0 0 auto;
 }
 

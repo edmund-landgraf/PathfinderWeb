@@ -372,7 +372,8 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     for (const [index, raw] of traits.entries()) {
       const label = raw.toUpperCase();
       const chipWidth = Math.max(31, widthOf(label, 11, true) + 13);
-      if (x > left && x + chipWidth > topRight) {
+      const traitRight = lineRightAt(y + 4);
+      if (x > left && x + chipWidth > traitRight) {
         x = left;
         y += 24;
       }
@@ -383,7 +384,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     content.push("</g>");
     y += 18;
   }
-  content.push(lineNode(left, y - 3, topRight, 1.8));
+  content.push(lineNode(left, y - 3, lineRightAt(y), 1.8));
   y += 25;
 
   for (const row of bodyRows) {

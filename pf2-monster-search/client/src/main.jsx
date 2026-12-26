@@ -1121,6 +1121,25 @@ function sizeCard2Popup(cardWidth, cardHeight) {
   );
 }
 
+function measureCard2Svg(svg) {
+  if (!svg) return null;
+  const viewBox = svg.viewBox?.baseVal;
+  const width = viewBox?.width || Number(svg.getAttribute('width'));
+  const height = viewBox?.height || Number(svg.getAttribute('height'));
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+  return { width, height };
+}
+
+function useCard2PopupSize(markup) {
+  const sheetRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!markup || !sheetRef.current) return;
+    const dims = measureCard2Svg(sheetRef.current.querySelector('svg'));
+    if (dims) sizeCard2Popup(dims.width, dims.height);
+  }, [markup]);
+  return sheetRef;
+}
+
 function getCurrentPage() {
   const path = window.location.pathname.toLowerCase();
   if (getEquipmentCard2Id() != null) return 'equipment-card2';
@@ -3515,6 +3534,7 @@ function RulesStatCardPage({ recordId, apiPath, buildCard, buildAon, missingLabe
 
   const svgHref = `${window.location.pathname}?layout=svg`;
   const ambaHref = window.location.pathname;
+  const card2SheetRef = useCard2PopupSize(svg);
 
   return (
     <div className="pf2-card2-page">
@@ -3524,7 +3544,7 @@ function RulesStatCardPage({ recordId, apiPath, buildCard, buildAon, missingLabe
       </nav>
       {loading && <p className="pf2-card2-status">Loading...</p>}
       {error && <p className="pf2-card2-status">{error}</p>}
-      {svg && <div className="pf2-card2-sheet" dangerouslySetInnerHTML={{ __html: svg }} />}
+      {svg && <div className="pf2-card2-sheet" ref={card2SheetRef} dangerouslySetInnerHTML={{ __html: svg }} />}
       {html && <div className="pf2-aon" ref={sheetRef} dangerouslySetInnerHTML={{ __html: html }} />}
     </div>
   );
@@ -3534,6 +3554,7 @@ function EquipmentCard2Page({ equipmentId }) {
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const card2SheetRef = useCard2PopupSize(svg);
 
   useEffect(() => {
     let cancelled = false;
@@ -3578,7 +3599,7 @@ function EquipmentCard2Page({ equipmentId }) {
     <div className="pf2-card2-page">
       {loading && <p className="pf2-card2-status">Loading...</p>}
       {error && <p className="pf2-card2-status">{error}</p>}
-      {svg && <div className="pf2-card2-sheet" dangerouslySetInnerHTML={{ __html: svg }} />}
+      {svg && <div className="pf2-card2-sheet" ref={card2SheetRef} dangerouslySetInnerHTML={{ __html: svg }} />}
     </div>
   );
 }
@@ -3587,6 +3608,7 @@ function MonsterCard2Page({ monsterId }) {
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const card2SheetRef = useCard2PopupSize(svg);
 
   useEffect(() => {
     let cancelled = false;
@@ -3631,7 +3653,7 @@ function MonsterCard2Page({ monsterId }) {
     <div className="pf2-card2-page">
       {loading && <p className="pf2-card2-status">Loading...</p>}
       {error && <p className="pf2-card2-status">{error}</p>}
-      {svg && <div className="pf2-card2-sheet" dangerouslySetInnerHTML={{ __html: svg }} />}
+      {svg && <div className="pf2-card2-sheet" ref={card2SheetRef} dangerouslySetInnerHTML={{ __html: svg }} />}
     </div>
   );
 }
