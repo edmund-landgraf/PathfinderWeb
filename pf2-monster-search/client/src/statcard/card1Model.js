@@ -1,4 +1,5 @@
 import { creatureCardModel } from './buildPf2StatCard.js';
+import { findStatBlockStart, statBlockHeadingDepth } from './statCardModel.js';
 import { splitCreatureCardMarkdown, looksLikeHtmlStatBlock, htmlStatBlockToText } from '../markdownExtract.js';
 import { tokenizeStatValue } from './pf2eActionIcons.js';
 
@@ -21,13 +22,19 @@ export function card1Model(monster) {
   const raw = looksLikeHtmlStatBlock(source)?htmlStatBlockToText(source):source;
   const {description:leadDescription} = splitCreatureCardMarkdown(raw);
   // Preserve supplemental AoN text in the description view, not as base mechanics.
-  const sourceLines = String(raw).replace(/\r\n?/g,'\n').split('\n');
-  const creatureStart = sourceLines.findIndex(line => /^#{1,3}\s+\[.*\bCreature\s+[-−]?\d+/i.test(line));
+  const sourceLines = String(raw).replace(/\r\n?/g, '\n').split('\n');
+  const start = findStatBlockStart(sourceLines);
   let supplemental = '';
-  if (creatureStart >= 0) {
-    const depth = sourceLines[creatureStart].match(/^#+/)[0].length;
-    const next = sourceLines.findIndex((line,index) => index > creatureStart && /^#{1,6}\s+/.test(line) && line.match(/^#+/)[0].length <= depth);
-    if (next >= 0) supplemental = sourceLines.slice(next).join('\n').trim();
+  if (start) {
+    const depth = statBlockHeadingDepth(sourceLines, start);
+    const next = sourceLines.findIndex((line, index) => {
+      if (index <= start.index) return false;
+      const heading = line.match(/^\s*(#{1,6})\s+(.+)$/);
+      if (!heading || heading[1].length !== depth) return false;
+      const title = heading[2].replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").trim();
+      return !/^(?:Description|Lore|Recall Knowledge)\b/i.test(title);
+    });
+    if (next >= 0) supplemental = sourceLines.slice(next).join("\n").trim();
   }
   const description = [leadDescription, supplemental && !leadDescription.includes(supplemental) ? supplemental : ''].filter(Boolean).join('\n\n');
   const rows = model.rows.map(card1Row);

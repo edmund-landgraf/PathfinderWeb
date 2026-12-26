@@ -47,6 +47,26 @@ export function creatureSupplementalSections(raw) {
   }
   return sections.map((x) => ({ ...x, raw: x.lines.join('\n').trim() })).filter((x) => x.raw && (/\b\d+d\d+\b|\bDC\s*\d+|\b(?:Single Action|Two Actions|Three Actions|Reaction|Free Action)\b|\*\*(?:Melee|Ranged|Effect|Requirements?|Trigger|Frequency|AC|HP|Speed|Perception|Hardness)\*\*/i.test(x.raw) || /\b(?:variant|alternative|alternate|adaptation|glitches|aspects|armory)\b/i.test(x.title)));
 }
+
+export function supplementalSectionRows(section) {
+  const block = `## ${section.title}\n\n${section.raw}`;
+  return rawMdStatCardModel(block, section.title).rows.filter((row) => String(row.value ?? "").trim() || row.kind === "item-section");
+}
+
+function appendSupplementalRows(rows, section) {
+  rows.push({ label: "Supplemental — " + section.title, value: "", kind: "item-section" });
+  const peerCreature = /\b(?:Creature|Hazard|NPC)\s+[-−–]?\d+/i.test(section.title);
+  const parsed = peerCreature ? supplementalSectionRows(section) : [];
+  if (parsed.length) {
+    rows.push(...parsed);
+    return;
+  }
+  for (const paragraph of section.raw.split(/\n\s*\n/)) {
+    const value = cleanStatText(paragraph.replace(/^#{1,6}\s+/gm, "").replace(/^\s*-\s+/gm, "").replace(/(?<=\S)(?=\*\*\d+d\d+\b)/g, " "));
+    if (value) rows.push({ label: "", value, kind: "item-prose" });
+  }
+}
+
 function incompleteDescription(raw) {
   return String(raw??'').replace(/\r\n?/g,'\n').split('\n')
     .filter(l=>l.trim()&&!/^\s*(?:#|-\s+|\*\*Source\*\*|---|!\[)/.test(l))
@@ -95,14 +115,7 @@ export function creatureCardModel(monster) {
       }else if(!ref.mismatch)rows.push({label:'Reference status',value:ref.adjustment==='none'?'Exact base stat block not verified.':'Use the published base and verify the named adjustment or variant before play.',kind:'reference'});
     }
   }
-  for(const sec of supplemental){
-    // Retain labels and paragraphs as supplied, scoped under a single supplemental heading.
-    rows.push({label:'Supplemental — '+sec.title,value:'',kind:'item-section'});
-    for(const paragraph of sec.raw.split(/\n\s*\n/)){
-      const value=cleanStatText(paragraph.replace(/^#{1,6}\s+/gm,'').replace(/^\s*-\s+/gm,'').replace(/(?<=\S)(?=\*\*\d+d\d+\b)/g,' '));
-      if(value)rows.push({label:'',value,kind:'item-prose'});
-    }
-  }
+  for (const sec of supplemental) appendSupplementalRows(rows, sec);
   const levelKnown=(monster.Level!=null&&String(monster.Level).trim()!=='')||(monster.level!=null&&String(monster.level).trim()!=='')||Boolean(model.creature);
   return {
     ...model,rows,sourceStatus,levelKnown,sourceReference,
