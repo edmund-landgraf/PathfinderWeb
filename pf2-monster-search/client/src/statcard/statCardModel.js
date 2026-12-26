@@ -122,6 +122,11 @@ export function apiStatCardModel(row) {
   // fields only to fill absent labels, not to replace more complete raw text.
   const seen = new Set(raw.rows.filter((entry) => entry.kind === "field").map((entry) => entry.label));
   const rows = [...raw.rows];
+  const sensesFromColumn = readableValue(row?.Senses ?? row?.senses);
+  const rawPerception = rows.find((entry) => entry.label === "Perception");
+  if (rawPerception && sensesFromColumn && !rawPerception.value.includes(sensesFromColumn) && !/;\s*\S/.test(rawPerception.value)) {
+    rawPerception.value = [rawPerception.value, sensesFromColumn].filter(Boolean).join("; ");
+  }
   for (const entry of structured.rows) {
     if (seen.has(entry.label)) continue;
     const index = rows.findIndex((existing) => {
@@ -148,6 +153,16 @@ function nextContentIndex(lines, index) {
   let next = index + 1;
   while (next < lines.length && !lines[next].trim()) next += 1;
   return next;
+}
+
+export function statBlockHeadingDepth(lines, start) {
+  const match = String(lines[start.index] ?? "").match(/^(#+)/);
+  return match ? match[1].length : 2;
+}
+
+export function isPeerStatBlockHeading(line, depth) {
+  const match = String(line ?? "").match(/^\s*(#{1,6})\s+/);
+  return Boolean(match && match[1].length === depth && LEVEL_ON_HEADING.test(line));
 }
 
 export function findStatBlockStart(lines) {

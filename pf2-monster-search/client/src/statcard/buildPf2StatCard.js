@@ -1,4 +1,4 @@
-import { cleanStatText, apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statCardRowsFromModel } from './statCardModel.js';
+import { cleanStatText, apiStatCardModel, findStatBlockStart, rawMdStatCardModel, statBlockHeadingDepth, statCardRowsFromModel } from './statCardModel.js';
 import { splitCreatureCardMarkdown, looksLikeHtmlStatBlock, htmlStatBlockToText } from '../markdownExtract.js';
 import { renderStatCardSvgFile } from './statCardImage.js';
 import { creatureSourceReference } from './creatureSourceReferences.js';
@@ -23,27 +23,29 @@ function withCreatureHeading(monster) {
 // Peer sections are explicitly supplemental; never merge their attacks or defenses
 // into the base stat block. Include pre-stat variants and post-stat sidebars.
 export function creatureSupplementalSections(raw) {
-  const text=looksLikeHtmlStatBlock(raw)?htmlStatBlockToText(raw):String(raw??'');
-  const lines=text.replace(/\r\n?/g,'\n').split('\n');
-  const start=lines.findIndex(l=>/^#{1,3}\s+\[.*\b(?:Creature|NPC|Hazard)\s+[-−–]?\d+/i.test(l));
-  if(start<0)return [];
-  const depth=lines[start].match(/^#+/)[0].length;
-  const sections=[];
-  let active=null;
-  for(let i=0;i<lines.length;i++){
-    if(i===start){active=null;continue;}
-    const h=lines[i].match(/^\s*(#{1,6})\s+(.+)$/);
-    if(h&&h[1].length===depth){
-      active={title:cleanStatText(h[2]),lines:[]};
-      if(!/^(?:Description|Lore|Recall Knowledge)$/i.test(active.title))sections.push(active);
-      else active=null;
-    }else if(active){
-      // The pre-stat AoN column often ends with Recall Knowledge metadata.
-      if(i<start&&/^\s*\*\*\[?(?:Recall Knowledge|Unspecific Lore|Specific Lore)\b/i.test(lines[i]))active=null;
+  const text = looksLikeHtmlStatBlock(raw) ? htmlStatBlockToText(raw) : String(raw ?? '');
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const start = findStatBlockStart(lines);
+  if (!start) return [];
+  const depth = statBlockHeadingDepth(lines, start);
+  const sections = [];
+  let active = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (i === start.index) {
+      active = null;
+      continue;
+    }
+    const h = lines[i].match(/^\s*(#{1,6})\s+(.+)$/);
+    if (h && h[1].length === depth) {
+      active = { title: cleanStatText(h[2]), lines: [] };
+      if (/^(?:Description|Lore|Recall Knowledge)$/i.test(active.title)) active = null;
+      else sections.push(active);
+    } else if (active) {
+      if (i < start.index && /^\s*\*\*\[?(?:Recall Knowledge|Unspecific Lore|Specific Lore)\b/i.test(lines[i])) active = null;
       else active.lines.push(lines[i]);
     }
   }
-  return sections.map(x=>({...x,raw:x.lines.join('\n').trim()})).filter(x=>x.raw&&(/\b\d+d\d+\b|\bDC\s*\d+|\b(?:Single Action|Two Actions|Three Actions|Reaction|Free Action)\b|\*\*(?:Melee|Ranged|Effect|Requirements?|Trigger|Frequency|AC|HP|Speed|Perception|Hardness)\*\*/i.test(x.raw)||/\b(?:variant|alternative|alternate|adaptation|glitches|aspects|armory)\b/i.test(x.title)));
+  return sections.map((x) => ({ ...x, raw: x.lines.join('\n').trim() })).filter((x) => x.raw && (/\b\d+d\d+\b|\bDC\s*\d+|\b(?:Single Action|Two Actions|Three Actions|Reaction|Free Action)\b|\*\*(?:Melee|Ranged|Effect|Requirements?|Trigger|Frequency|AC|HP|Speed|Perception|Hardness)\*\*/i.test(x.raw) || /\b(?:variant|alternative|alternate|adaptation|glitches|aspects|armory)\b/i.test(x.title)));
 }
 function incompleteDescription(raw) {
   return String(raw??'').replace(/\r\n?/g,'\n').split('\n')

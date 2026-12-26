@@ -1,6 +1,7 @@
 import { spellRankLines } from './spellRankLines.js';
 import { RULE_SUBLABEL } from './ruleSublabels.js';
 import { actionIconGroup, iconLayoutSize, tokenizeStatValue } from "./pf2eActionIcons.js";
+import { bodyLineRight, buildArtWrapProfile } from './statCardArtLayout.js';
 
 const INK = "#171412";
 const PAPER = "#f6f2e9";
@@ -142,6 +143,49 @@ function wrapUnits(units, maxWidth, size, widthOf) {
   }
   if (current.length) lines.push(current);
   return lines.length ? lines : [[]];
+}
+
+function wrapUnitsDynamic(units, startY, maxWidthAtY, size, widthOf) {
+  const layout = [];
+  let y = startY;
+  let index = 0;
+  while (index < units.length) {
+    if (units[index]?.break) {
+      index += 1;
+      continue;
+    }
+    const maxWidth = Math.max(48, maxWidthAtY(y));
+    const lineUnits = [];
+    let width = 0;
+    while (index < units.length) {
+      const unit = units[index];
+      if (unit.break) break;
+      if (!unit.icon && /^\s+$/.test(unit.text) && lineUnits.length === 0) {
+        index += 1;
+        continue;
+      }
+      const nextWidth = unitWidth(unit, size, widthOf);
+      if (lineUnits.length && width + nextWidth > maxWidth) break;
+      if (!unit.icon && nextWidth > maxWidth) {
+        for (const character of Array.from(unit.text)) {
+          const piece = { ...unit, text: character };
+          const pieceWidth = unitWidth(piece, size, widthOf);
+          if (lineUnits.length && width + pieceWidth > maxWidth) break;
+          lineUnits.push(piece);
+          width += pieceWidth;
+        }
+        index += 1;
+        break;
+      }
+      lineUnits.push(unit);
+      width += nextWidth;
+      index += 1;
+    }
+    if (!lineUnits.length) break;
+    layout.push({ units: lineUnits, y });
+    y += BODY_LINE_HEIGHT;
+  }
+  return { layout, endY: y };
 }
 
 function renderUnits(parts, units, x, y, size, widthOf) {
@@ -298,14 +342,19 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const itemArtSize = Math.min(226, Math.floor(width * 0.32));
   const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
+  const artWrap = artData && creatureCard && !framedArt ? await buildArtWrapProfile(artData, artBounds, right) : null;
+  const showArtFrame = Boolean(artData && (!artWrap?.transparent || framedArt));
   const typeRow = rows.find((row) => row.label === "Type");
   const creatureType = String(typeRow?.value ?? "").match(/^(?:Creature(?:\s+[-+]?\d+|\s+\(level unknown\))|(?:Item|Weapon|Armor|Shield)(?:\s+[-+]?\d+\+?)?|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Focus(?:\s+[-+]?\d+)?|Cantrip(?:\s+\d+)?)(?=\s*,|$)/i)?.[0] ?? "";
   const traits = chipText(typeRow?.value);
   const bodyRows = displayRows(rows, creatureCard);
   const content = [];
+  const lineRightAt = (y) => bodyLineRight(y, artBounds, topRight, right, artWrap);
 
   if (artData) {
-    content.push("<rect id=\"stat-card-art-frame\" x=\"" + artBounds.x + "\" y=\"" + artBounds.y + "\" width=\"" + artBounds.width + "\" height=\"" + artBounds.height + "\" fill=\"#faf8f2\" stroke=\"" + RULE + "\" stroke-width=\"1.5\" />");
+    if (showArtFrame) {
+      content.push("<rect id=\"stat-card-art-frame\" x=\"" + artBounds.x + "\" y=\"" + artBounds.y + "\" width=\"" + artBounds.width + "\" height=\"" + artBounds.height + "\" fill=\"#faf8f2\" stroke=\"" + RULE + "\" stroke-width=\"1.5\" />");
+    }
     content.push(imageNode(artData, artBounds.x + 6, artBounds.y + 6, artBounds.width - 12, artBounds.height - 12).replace("<image ", "<image id=\"stat-card-art\" "));
   }
   if (tokenData) content.push(imageNode(tokenData, 18, 17, 44, 44).replace("<image ", "<image id=\"stat-card-badge\" "));
@@ -340,23 +389,39 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   y += 25;
 
   for (const row of bodyRows) {
-    const rowRight = artBounds && y < artBounds.y + artBounds.height + 8 ? topRight : right;
+    const ruleRight = lineRightAt(y);
     if (row.kind === "item-activation" || row.kind === 'item-section') {
       y += 6;
-      content.push(lineNode(left, y - 10, rowRight));
+      content.push(lineNode(left, y - 10, ruleRight));
       y += 8;
     }
     if (["abilities", "ac", "speed"].includes(row.kind) || (creatureCard && row.label === "Speed")) {
-      content.push(lineNode(left, y - 8, rowRight));
+      content.push(lineNode(left, y - 8, ruleRight));
       y += 12;
     }
     const firstIndent = creatureCard && row.rankContinuation ? 18 : 0;
     const continuationIndent = row.kind === "item-prose" ? 0 : row.kind.startsWith("item-") ? 12 : row.kind === "ability" ? ABILITY_BODY_INDENT : 26;
-    const lineWidth = rowRight - left - Math.max(firstIndent, continuationIndent);
-    const lines = wrapUnits(styledUnits(rowFragments(row, creatureCard, rulesCard), creatureCard || rulesCard), lineWidth, BODY_SIZE, widthOf);
-    for (let index = 0; index < lines.length; index += 1) {
-      renderUnits(content, lines[index], left + (index > 0 ? continuationIndent : firstIndent), y, BODY_SIZE, widthOf);
-      y += BODY_LINE_HEIGHT;
+    const units = styledUnits(rowFragments(row, creatureCard, rulesCard), creatureCard || rulesCard);
+    const useDynamicWrap = Boolean(creatureCard && artWrap?.transparent);
+    if (useDynamicWrap) {
+      const firstLineY = y;
+      const wrapped = wrapUnitsDynamic(units, y, (lineY) => {
+        const indent = lineY === firstLineY ? firstIndent : continuationIndent;
+        return lineRightAt(lineY) - left - indent;
+      }, BODY_SIZE, widthOf);
+      for (let index = 0; index < wrapped.layout.length; index += 1) {
+        const indent = index === 0 ? firstIndent : continuationIndent;
+        const entry = wrapped.layout[index];
+        renderUnits(content, entry.units, left + indent, entry.y, BODY_SIZE, widthOf);
+      }
+      y = wrapped.endY;
+    } else {
+      const lineWidth = ruleRight - left - Math.max(firstIndent, continuationIndent);
+      const lines = wrapUnits(units, lineWidth, BODY_SIZE, widthOf);
+      for (let index = 0; index < lines.length; index += 1) {
+        renderUnits(content, lines[index], left + (index > 0 ? continuationIndent : firstIndent), y, BODY_SIZE, widthOf);
+        y += BODY_LINE_HEIGHT;
+      }
     }
     if (["ability", "action", "passive"].includes(row.kind)) y += 3;
     if (row.kind === "item-prose") y += 5;

@@ -105,7 +105,7 @@ const FORMAT_CHECKS = [
   { id: 'amba-missing-saves-line', test: (ambaText, pf2Text, mustSaves) => mustSaves && /Fort\s*\+/i.test(pf2Text) && !/Fort\s*\+/i.test(ambaText) },
   { id: 'amba-missing-ability-scores', test: (ambaText, pf2Text) => /\bStr:\s*[+-]?\d/i.test(pf2Text) && !/\bStr\b.*[+-]\d/i.test(ambaText) },
   { id: 'pf2-loses-column-perception', test: (ambaText, pf2Text, record) => record?.Perception != null && record?.RawMD && /Perception.*\+8/i.test(record.RawMD) && /Perception.*\+5/i.test(ambaText) && /Perception:\s*\+8/i.test(pf2Text) },
-  { id: 'pf2-drops-second-creature', test: (_a, pf2Text, record, tier) => tier?.id === 'second-creature-in-rawmd' && !/spear \+18/i.test(pf2Text) },
+  { id: 'pf2-drops-second-creature', test: (_a, pf2Text, _record, tier) => tier?.id === '05-second-creature-in-rawmd' && !/spear \+18/i.test(pf2Text) && !/longspear \+20/i.test(pf2Text) },
 ];
 
 export function compareCreatureFixture(record, tier) {

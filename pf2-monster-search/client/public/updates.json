@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T16:33:15.078Z",
+  "generatedAt": "2026-12-21T12:46:07.096Z",
   "web": {
     "title": "PF2 Search (Web)",
     "entries": [
@@ -149,6 +149,14 @@
       },
       {
         "date": "2026-12-06",
+        "comment": "Capture ten additional complex creature fixtures"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Capture ten more complex creatures with swarm, troop, and Feybound mechanics"
+      },
+      {
+        "date": "2026-12-06",
         "comment": "Capture third batch of remaining equipment audit sources [skip ci]"
       },
       {
@@ -169,11 +177,23 @@
       },
       {
         "date": "2026-12-06",
+        "comment": "Group hardness with defenses and format variable-action damage tiers"
+      },
+      {
+        "date": "2026-12-06",
         "comment": "Isolate equipment tiers and preserve ordered spell mechanics"
       },
       {
         "date": "2026-12-06",
         "comment": "Keep the portrait carousel visible when a creature has two images."
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge branch 'fix/remaining-catalog-source-reviews'"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge PR #16: preserve additional creature regression coverage [skip ci]"
       },
       {
         "date": "2026-12-06",
@@ -186,6 +206,10 @@
       {
         "date": "2026-12-06",
         "comment": "Merge PR #20: stat-card catalog audit revision [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Merge PR #21: remaining stat-card source reviews [skip ci]"
       },
       {
         "date": "2026-12-06",
@@ -217,7 +241,19 @@
       },
       {
         "date": "2026-12-06",
+        "comment": "Reconcile PR 16 with current main; retain 16 distinct fixtures and five targeted regressions [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Record recent catalog and stat-card commits in the public update log [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
         "comment": "Retain empty named activations, inline bullet boundaries and source-scoped mechanics [skip ci]"
+      },
+      {
+        "date": "2026-12-06",
+        "comment": "Run both card renderers against forty real creature fixtures"
       },
       {
         "date": "2026-12-06",

@@ -88,6 +88,17 @@ The second paragraph still belongs to the ability.`
   assert.match(value('Breath'), /second paragraph/);
 });
 
+test('column senses append when markdown only lists the perception modifier', () => {
+  const model = apiStatCardModel({
+    Name: 'Sensor',
+    Level: 2,
+    Perception: 8,
+    Senses: 'darkvision',
+    RawMD: '## Sensor Creature 2\n\n**Perception** +8\n\n**AC** 16',
+  });
+  assert.equal(model.rows.find((row) => row.label === 'Perception')?.value, '+8; darkvision');
+});
+
 test('split creature heading still includes attacks and abilities', () => {
   const model = apiStatCardModel({ Name: 'Ashvine Guardian', Level: 2, RawMD: ashvine, HP: 30, Speed: '25 feet' });
   const labels = model.rows.map((row) => row.label);
