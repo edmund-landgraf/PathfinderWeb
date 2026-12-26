@@ -258,15 +258,13 @@ function displayRows(rows, creatureCard = false) {
       }));
       continue;
     }
-    if (!creatureCard && /\bSpells$/i.test(label) && value.includes(",")) {
-      const parts = value.split(/\s*,\s*/).map((part) => part.trim()).filter(Boolean);
-      parts.forEach((part, index) => {
-        result.push({
-          label: index === 0 ? label : "",
-          value: part,
-          kind: row.kind ?? label.toLocaleLowerCase(),
-        });
-      });
+    if (!creatureCard && /\b(?:Spells|Rituals)$/i.test(label)) {
+      spellRankLines(value).forEach((part, index) => result.push({
+        label: index === 0 ? label : "",
+        value: part,
+        kind: row.kind ?? "spell-list",
+        rankContinuation: index > 0,
+      }));
       continue;
     }
     result.push({ label, value, kind: row.kind ?? (label ? label.toLocaleLowerCase() : "ability") });
