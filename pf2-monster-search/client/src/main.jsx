@@ -22,6 +22,7 @@ import { imageLibraryEntries } from './imagesLibrary.js';
 import './styles.css';
 import ArtReviewPanel from './ArtReviewPanel.jsx';
 import { buildPf2StatCardSvg } from './statcard/buildPf2StatCard.js';
+import { monsterStatCardArtUrl } from './statcard/statCardArtUrl.js';
 import { buildPf2EquipmentStatCardSvg } from './statcard/buildPf2EquipmentStatCard.js';
 import { buildAonFeatHtml, buildAonSpellHtml, buildPf2FeatStatCardSvg, buildPf2SpellStatCardSvg } from './statcard/buildPf2RulesStatCard.js';
 import './aonBlocks.css';
@@ -3622,7 +3623,7 @@ function MonsterCard2Page({ monsterId }) {
         if (res.status === 404) throw new Error('Monster not found');
         if (!res.ok) throw new Error(await readApiError(res));
         const monster = await res.json();
-        const imageUrl = getMonsterImageUrl(monster, 'full');
+        const imageUrl = monsterStatCardArtUrl(monster);
         let artFile = null;
         if (imageUrl) {
           const artRes = await fetch(imageUrl, { credentials: 'include' }).catch(() => null);

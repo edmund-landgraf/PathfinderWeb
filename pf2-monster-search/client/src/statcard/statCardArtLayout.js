@@ -19,9 +19,21 @@ export async function buildArtWrapProfile(dataUrl, artBounds, pageRight) {
   canvas.height = innerH;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
+  let offsetX = 0;
+  let offsetY = 0;
   try {
     const img = await loadImage(dataUrl);
-    ctx.drawImage(img, 0, 0, innerW, innerH);
+    let drawW = innerW;
+    let drawH = innerH;
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      const scale = Math.min(innerW / img.naturalWidth, innerH / img.naturalHeight);
+      drawW = img.naturalWidth * scale;
+      drawH = img.naturalHeight * scale;
+      offsetX = (innerW - drawW) / 2;
+      offsetY = (innerH - drawH) / 2;
+    }
+    ctx.clearRect(0, 0, innerW, innerH);
+    ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
   } catch {
     return null;
   }
@@ -40,7 +52,9 @@ export async function buildArtWrapProfile(dataUrl, artBounds, pageRight) {
       rowOpaque = true;
       if (x < minOpaqueX) minOpaqueX = x;
     }
-    if (rowOpaque) lineRightByY[y] = Math.min(pageRight, innerX + minOpaqueX - textGap);
+    if (rowOpaque) {
+      lineRightByY[y] = Math.min(pageRight, innerX + minOpaqueX - textGap);
+    }
   }
   if (!transparent) return { transparent: false, lineRightByY: null, innerY0: artBounds.y + pad };
   return { transparent: true, lineRightByY, innerY0: artBounds.y + pad };

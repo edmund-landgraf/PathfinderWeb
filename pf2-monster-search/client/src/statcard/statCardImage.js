@@ -340,8 +340,8 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const itemArtSize = Math.min(226, Math.floor(width * 0.32));
   const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
-  const artWrap = artData && creatureCard && !framedArt ? await buildArtWrapProfile(artData, artBounds, right) : null;
-  const showArtFrame = Boolean(artData && (!artWrap?.transparent || framedArt));
+  const artWrap = artData ? await buildArtWrapProfile(artData, artBounds, right) : null;
+  const showArtFrame = Boolean(artData && !artWrap?.transparent);
   const typeRow = rows.find((row) => row.label === "Type");
   const creatureType = String(typeRow?.value ?? "").match(/^(?:Creature(?:\s+[-+]?\d+|\s+\(level unknown\))|(?:Item|Weapon|Armor|Shield)(?:\s+[-+]?\d+\+?)?|Feat(?:\s+[-+]?\d+)?|Spell(?:\s+[-+]?\d+)?|Focus(?:\s+[-+]?\d+)?|Cantrip(?:\s+\d+)?)(?=\s*,|$)/i)?.[0] ?? "";
   const traits = chipText(typeRow?.value);
@@ -401,7 +401,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
     const firstIndent = creatureCard && row.rankContinuation ? 18 : 0;
     const continuationIndent = row.kind === "item-prose" ? 0 : row.kind.startsWith("item-") ? 12 : row.kind === "ability" ? ABILITY_BODY_INDENT : 26;
     const units = styledUnits(rowFragments(row, creatureCard, rulesCard), creatureCard || rulesCard);
-    const useDynamicWrap = Boolean(creatureCard && artWrap?.transparent);
+    const useDynamicWrap = Boolean(artWrap?.transparent);
     if (useDynamicWrap) {
       const firstLineY = y;
       const wrapped = wrapUnitsDynamic(units, y, (lineY) => {
@@ -440,7 +440,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const height = Math.max(minimumHeight, Math.ceil(y + 36));
   content.push("<line id=\"stat-card-final-rule\" x1=\"" + left + "\" y1=\"" + (height - 18) + "\" x2=\"" + right + "\" y2=\"" + (height - 18) + "\" stroke=\"" + RULE + "\" stroke-width=\"1.1\" />");
   const parts = [
-    "<svg id=\"stat-card\" xmlns=\"http://www.w3.org/2000/svg\" width=\"" + width + "\" height=\"" + height + "\" viewBox=\"0 0 " + width + " " + height + "\">",
+    "<svg id=\"stat-card\" xmlns=\"http://www.w3.org/2000/svg\" width=\"" + width + "\" height=\"" + height + "\" viewBox=\"0 0 " + width + " " + height + "\"" + (artWrap?.transparent ? " data-art-wrap=\"transparent\"" : "") + ">",
     "<rect x=\"0\" y=\"0\" width=\"" + width + "\" height=\"" + height + "\" fill=\"" + PAPER + "\" />",
     "<rect x=\"1.5\" y=\"1.5\" width=\"" + (width - 3) + "\" height=\"" + (height - 3) + "\" rx=\"4\" fill=\"none\" stroke=\"" + RULE + "\" stroke-width=\"2\" />",
     ...content,
