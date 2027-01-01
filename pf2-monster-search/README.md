@@ -67,10 +67,12 @@ If `client/dist` is missing, the server runs API-only until you build.
 
 ### Update the VPS (`pf2.unwhelm.online`)
 
+Full notes (PM2 name **`pf2-api`**, `updates.json` drift, Node 24): [DEPLOY.md](DEPLOY.md).
+
 Run on the box (`~/node-sites/pf2-search`). Discard generated `updates.json` if git refuses to pull, then install, build, and restart `pf2-api`:
 
 ```bash
-cd ~/node-sites/pf2-search && git checkout -- pf2-monster-search/client/public/updates.json 2>/dev/null; git pull && cd pf2-monster-search && source ~/.nvm/nvm.sh && nvm use 24 && npm run install:all && npm run build && pm2 restart pf2-api
+cd ~/node-sites/pf2-search && git checkout -- pf2-monster-search/client/public/updates.json 2>/dev/null; git pull --ff-only && cd pf2-monster-search && source ~/.nvm/nvm.sh && nvm use 24 && npm run install:all && npm run build && pm2 restart pf2-api
 ```
 
 ## API

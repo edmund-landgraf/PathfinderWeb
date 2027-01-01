@@ -114,6 +114,65 @@ export function structuredStatCardModel(row) {
   return model(row?.Name ?? row?.name, level != null && String(level).trim() !== "" && Number.isFinite(Number(level)) ? `Creature ${level}` : "", traits, [sourceBook, sourcePage ? `pg. ${sourcePage}` : ""].filter(Boolean).join(" "), rows);
 }
 
+const MERGE_LIST_LABELS = new Set(["Skills", "Languages", "Speed", "Immunities", "Weaknesses", "Resistances", "Items"]);
+const MERGE_QUALIFIER_LABELS = new Set(["Perception", "AC", "Fort", "Ref", "Will", "HP", ...MERGE_LIST_LABELS]);
+
+function tokenizeMergeParts(value) {
+  return String(value ?? "")
+    .split(/[,;]/)
+    .map((part) => tidyStatValue(part))
+    .filter(Boolean);
+}
+
+function hasStatModifier(value) {
+  return /(?:^|[\s,;])[+\u2212\u2013-]\d/.test(String(value ?? ""));
+}
+
+function hasQualifier(value) {
+  const text = String(value ?? "");
+  return /[;(]/.test(text) || /\b(?:feet|foot|swim|fly|climb|burrow)\b/i.test(text);
+}
+
+/** Prefer markdown when it is richer; fill missing SQL tokens without dropping md qualifiers (AMBA skillsLine / hpValue). */
+export function mergeColumnIntoMarkdown(label, markdown, column) {
+  const md = tidyStatValue(markdown);
+  const col = tidyStatValue(column);
+  if (!col) return md;
+  if (!md) return col;
+  if (md === col) return md;
+  const mdHasMod = hasStatModifier(md);
+  const colHasMod = hasStatModifier(col);
+  if (label === "Skills") {
+    // AMBA skillsLine: RawMD wins when it carries modifiers.
+    if (mdHasMod) return md;
+    return colHasMod ? col : md;
+  }
+  if (label === "Perception") {
+    if (hasQualifier(md) && md.length >= col.length) return md;
+    if (!/;\s*\S/.test(md) && col.includes(";")) return md.includes(col) ? md : [md, col.replace(/^[+\u2212\u2013-]?\d+\s*;\s*/, "")].filter(Boolean).join("; ");
+    const extra = tokenizeMergeParts(col.split(/;\s*/).slice(1).join("; ")).filter((part) => part && !md.toLowerCase().includes(part.toLowerCase()));
+    if (extra.length && !hasQualifier(md)) return [md, ...extra].join("; ");
+    return md;
+  }
+  if (MERGE_LIST_LABELS.has(label)) {
+    if (/\b(?:Immunities|Weaknesses|Resistances|HP|AC|Speed)\b/i.test(col) && !new RegExp(`^${label}\\b`, "i").test(col)) {
+      return md;
+    }
+    if (hasQualifier(md) || md.length >= col.length) {
+      const extras = tokenizeMergeParts(col).filter((part) => !md.toLowerCase().includes(part.toLowerCase()));
+      return extras.length ? `${md}, ${extras.join(", ")}` : md;
+    }
+    if (hasQualifier(col) || colHasMod) return col;
+    return md;
+  }
+  if (MERGE_QUALIFIER_LABELS.has(label)) {
+    if (hasQualifier(md) || md.length > col.length) return md;
+    if (hasQualifier(col) && !hasQualifier(md)) return col;
+    return md;
+  }
+  return md;
+}
+
 export function apiStatCardModel(row) {
   const structured = structuredStatCardModel(row);
   const raw = rawMdStatCardModel(row?.RawMD ?? row?.rawMD, row?.Name ?? row?.name);
@@ -126,6 +185,16 @@ export function apiStatCardModel(row) {
   const rawPerception = rows.find((entry) => entry.label === "Perception");
   if (rawPerception && sensesFromColumn && !rawPerception.value.includes(sensesFromColumn) && !/;\s*\S/.test(rawPerception.value)) {
     rawPerception.value = [rawPerception.value, sensesFromColumn].filter(Boolean).join("; ");
+  }
+  const structuredByLabel = new Map(structured.rows.filter((entry) => entry.kind === "field").map((entry) => [entry.label, entry]));
+  const mergedLabels = new Set();
+  for (const entry of rows) {
+    if (entry.kind !== "field") continue;
+    if (mergedLabels.has(entry.label)) continue;
+    const column = structuredByLabel.get(entry.label);
+    if (!column) continue;
+    mergedLabels.add(entry.label);
+    entry.value = mergeColumnIntoMarkdown(entry.label, entry.value, column.value);
   }
   for (const entry of structured.rows) {
     if (seen.has(entry.label)) continue;

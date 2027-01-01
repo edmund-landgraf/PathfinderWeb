@@ -2228,6 +2228,7 @@ tr { cursor: pointer; }
 .pf2-card2-sheet svg {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: auto;
   background: #f6f2e9;
 }
