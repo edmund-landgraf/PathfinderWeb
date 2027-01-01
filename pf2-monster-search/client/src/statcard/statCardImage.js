@@ -2,6 +2,7 @@ import { spellRankLines } from './spellRankLines.js';
 import { RULE_SUBLABEL } from './ruleSublabels.js';
 import { actionIconGroup, iconLayoutSize, tokenizeStatValue } from "./pf2eActionIcons.js";
 import { bodyLineRight, buildArtWrapProfile } from './statCardArtLayout.js';
+import { creatureArtBounds } from './statCardLayout.js';
 
 const INK = "#171412";
 const PAPER = "#f6f2e9";
@@ -338,7 +339,7 @@ export async function renderStatCardSvgFile({ header, name, rows, tokenFile, art
   const typeValue = String(rows.find((row) => row.label === "Type")?.value ?? "");
   const framedArt = /^(?:Item|Weapon|Armor|Shield|Feat|Spell|Focus|Cantrip)(?:\s|,|$)/i.test(typeValue);
   const itemArtSize = Math.min(226, Math.floor(width * 0.32));
-  const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : { x: width - 314, y: 18, width: 296, height: 202 }) : null;
+  const artBounds = artData ? (framedArt ? { x: right - itemArtSize, y: 18, width: itemArtSize, height: itemArtSize } : creatureArtBounds(width)) : null;
   const topRight = artBounds ? artBounds.x - 16 : right;
   const artWrap = artData ? await buildArtWrapProfile(artData, artBounds, right) : null;
   const showArtFrame = Boolean(artData && !artWrap?.transparent);
