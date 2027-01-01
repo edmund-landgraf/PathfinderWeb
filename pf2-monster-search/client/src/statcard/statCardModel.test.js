@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apiStatCardModel, rawMdStatCardModel } from './statCardModel.js';
+import { apiStatCardModel, mergeColumnIntoMarkdown, rawMdStatCardModel } from './statCardModel.js';
 
 const ashvine = `# Ashvine Guardian
 Creature 2
@@ -97,6 +97,44 @@ test('column senses append when markdown only lists the perception modifier', ()
     RawMD: '## Sensor Creature 2\n\n**Perception** +8\n\n**AC** 16',
   });
   assert.equal(model.rows.find((row) => row.label === 'Perception')?.value, '+8; darkvision');
+});
+
+test('markdown perception qualifier is not replaced by a poorer SQL modifier', () => {
+  const model = apiStatCardModel({
+    Name: 'Ashvine Guardian',
+    Level: 2,
+    Perception: 5,
+    Senses: 'low-light vision only in column',
+    RawMD: ashvine,
+  });
+  assert.equal(model.rows.find((row) => row.label === 'Perception')?.value, '+8; darkvision');
+});
+
+test('SQL skill modifiers fill markdown that only lists skill names', () => {
+  const model = apiStatCardModel({
+    Name: 'Dryad',
+    Level: 3,
+    Skills: 'Acrobatics +9, Athletics +5, Nature +13',
+    RawMD: '## Dryad Creature 3\n\n**Skills** Acrobatics, Athletics, Nature\n\n**HP** 55',
+  });
+  assert.match(model.rows.find((row) => row.label === 'Skills')?.value, /Acrobatics \+9/);
+  assert.match(model.rows.find((row) => row.label === 'Skills')?.value, /Nature \+13/);
+});
+
+test('markdown skill modifiers win over SQL names without bonuses', () => {
+  const model = apiStatCardModel({
+    Name: 'Dryad',
+    Level: 3,
+    Skills: 'Acrobatics, Athletics, Crafting, Diplomacy, Nature, Stealth, Survival',
+    RawMD: '## Dryad Creature 3\n\n**Skills** Acrobatics +9, Athletics +5, Nature +13\n\n**HP** 55',
+  });
+  assert.equal(model.rows.find((row) => row.label === 'Skills')?.value, 'Acrobatics +9, Athletics +5, Nature +13');
+});
+
+test('speed and save qualifiers stay with markdown when SQL is a bare value', () => {
+  assert.equal(mergeColumnIntoMarkdown('Speed', '25 feet, fly 40 feet', '25 feet'), '25 feet, fly 40 feet');
+  assert.equal(mergeColumnIntoMarkdown('Fort', '+8 (+1 vs. poison)', '+8'), '+8 (+1 vs. poison)');
+  assert.equal(mergeColumnIntoMarkdown('Speed', '25 feet', '25 feet, swim 20 feet'), '25 feet, swim 20 feet');
 });
 
 test('split creature heading still includes attacks and abilities', () => {

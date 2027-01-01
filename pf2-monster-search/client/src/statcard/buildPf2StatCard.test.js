@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { creatureCardModel, creatureSupplementalSections, supplementalSectionRows, buildPf2StatCardSvg } from './buildPf2StatCard.js';
-import { CREATURE_STAT_CARD_WIDTH } from './statCardLayout.js';
+import { CREATURE_STAT_CARD_MIN_WIDTH, CREATURE_STAT_CARD_WIDTH, creatureStatCardWidth } from './statCardLayout.js';
 
 globalThis.File ??= File;
 
@@ -10,6 +10,19 @@ test('creature Card 2 SVG uses the wider default layout width', async () => {
   const file = await buildPf2StatCardSvg({ Name: 'Width', Level: 1, RawMD: '## Width Creature 1\n\n**HP** 8' });
   assert.equal(file.statCardWidth, CREATURE_STAT_CARD_WIDTH);
   assert.match(await file.text(), new RegExp(`width=\\\"${CREATURE_STAT_CARD_WIDTH}\\\"`));
+});
+
+test('creature Card 2 SVG reflows to a narrower width when asked', async () => {
+  assert.equal(creatureStatCardWidth(500), 500);
+  assert.equal(creatureStatCardWidth(200), CREATURE_STAT_CARD_MIN_WIDTH);
+  assert.equal(creatureStatCardWidth(900), CREATURE_STAT_CARD_WIDTH);
+  const file = await buildPf2StatCardSvg(
+    { Name: 'Narrow', Level: 1, RawMD: '## Narrow Creature 1\n\n**HP** 8' },
+    undefined,
+    { width: 480 }
+  );
+  assert.equal(file.statCardWidth, 480);
+  assert.match(await file.text(), /width="480"/);
 });
 
 test('peer creature headings without AoN links become supplemental sections', () => {

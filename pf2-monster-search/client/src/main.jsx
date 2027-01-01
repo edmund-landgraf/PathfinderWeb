@@ -22,6 +22,7 @@ import { imageLibraryEntries } from './imagesLibrary.js';
 import './styles.css';
 import ArtReviewPanel from './ArtReviewPanel.jsx';
 import { buildPf2StatCardSvg } from './statcard/buildPf2StatCard.js';
+import { CREATURE_STAT_CARD_WIDTH, creatureStatCardWidth } from './statcard/statCardLayout.js';
 import { monsterStatCardArtUrl } from './statcard/statCardArtUrl.js';
 import { buildPf2EquipmentStatCardSvg } from './statcard/buildPf2EquipmentStatCard.js';
 import { buildAonFeatHtml, buildAonSpellHtml, buildPf2FeatStatCardSvg, buildPf2SpellStatCardSvg } from './statcard/buildPf2RulesStatCard.js';
@@ -1139,6 +1140,29 @@ function useCard2PopupSize(markup) {
     if (dims) sizeCard2Popup(dims.width, dims.height);
   }, [markup]);
   return sheetRef;
+}
+
+function useCreatureCard2Width() {
+  const [width, setWidth] = useState(() =>
+    creatureStatCardWidth(typeof window === 'undefined' ? CREATURE_STAT_CARD_WIDTH : window.innerWidth - CARD2_PAD * 2)
+  );
+  useEffect(() => {
+    let frame = 0;
+    function measure() {
+      setWidth(creatureStatCardWidth(window.innerWidth - CARD2_PAD * 2));
+    }
+    function onResize() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    }
+    window.addEventListener('resize', onResize);
+    measure();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+  return width;
 }
 
 function getCurrentPage() {
@@ -3609,6 +3633,7 @@ function MonsterCard2Page({ monsterId }) {
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const cardWidth = useCreatureCard2Width();
   const card2SheetRef = useCard2PopupSize(svg);
 
   useEffect(() => {
@@ -3632,7 +3657,7 @@ function MonsterCard2Page({ monsterId }) {
             if (blob.size) artFile = new File([blob], 'creature-art', { type: blob.type || 'image/png' });
           }
         }
-        const file = await buildPf2StatCardSvg(monster, artFile);
+        const file = await buildPf2StatCardSvg(monster, artFile, { width: cardWidth });
         const markup = await file.text();
         if (cancelled) return;
         sizeCard2Popup(file.statCardWidth, file.statCardHeight);
@@ -3648,7 +3673,7 @@ function MonsterCard2Page({ monsterId }) {
     return () => {
       cancelled = true;
     };
-  }, [monsterId]);
+  }, [monsterId, cardWidth]);
 
   return (
     <div className="pf2-card2-page">

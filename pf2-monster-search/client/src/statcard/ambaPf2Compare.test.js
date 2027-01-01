@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import {
   compareCreatureFixture,
   findAmbaPf2LookupPath,
+  missingPatterns,
+  pf2ModelText,
   writeParityReport,
 } from './ambaCompareHarness.js';
 
@@ -151,7 +153,7 @@ const TIERS = [
   {
     id: '05-second-creature-in-rawmd',
     name: 'Second creature heading later in RawMD (issue #8 shape)',
-    mustContain: ['spear \\+18', 'Creature 8'],
+    mustContain: ['spear \\+18', 'longspear \\+20', 'Supplemental'],
     record: {
       Name: 'Scout',
       Level: -1,
@@ -247,31 +249,43 @@ const TIERS = [
   },
 ];
 
-test('amba pf2 lookup is available for parity probes', () => {
+test('amba pf2 lookup is optional for PF2 mustContain gates', (t) => {
   const path = findAmbaPf2LookupPath();
-  assert.ok(path, 'Set AMBA_PF2_LOOKUP_PATH or clone amba-editor-test beside PathfinderWeb');
+  if (!path) {
+    t.skip('AMBA_PF2_LOOKUP_PATH unset; PF2 mustContain still runs in the suite below');
+    return;
+  }
+  assert.ok(path);
 });
 
 test('amba vs pf2 parity probe suite', async (t) => {
   const results = [];
+  const hasAmba = Boolean(findAmbaPf2LookupPath());
 
   for (const tier of TIERS) {
     await t.test(tier.id, () => {
-      const result = compareCreatureFixture(tier.record, tier);
-      const summary = {
-        tier: result.tier,
-        name: result.name,
-        ambaMissing: result.ambaMissing,
-        pf2Missing: result.pf2Missing,
-        onlyAmbaLabels: result.labelDelta.onlyAmba,
-        onlyPf2Labels: result.labelDelta.onlyPf2,
-        formatIssues: result.formatIssues,
-        pf2RowCount: result.pf2RowCount,
-        pf2SourceStatus: result.pf2SourceStatus,
-      };
-      results.push(summary);
-      assert.ok(result.ambaText.length > 0);
-      assert.ok(result.pf2Text.length > 0);
+      if (hasAmba) {
+        const result = compareCreatureFixture(tier.record, tier);
+        const summary = {
+          tier: result.tier,
+          name: result.name,
+          ambaMissing: result.ambaMissing,
+          pf2Missing: result.pf2Missing,
+          onlyAmbaLabels: result.labelDelta.onlyAmba,
+          onlyPf2Labels: result.labelDelta.onlyPf2,
+          formatIssues: result.formatIssues,
+          pf2RowCount: result.pf2RowCount,
+          pf2SourceStatus: result.pf2SourceStatus,
+        };
+        results.push(summary);
+        assert.ok(result.ambaText.length > 0);
+        assert.ok(result.pf2Text.length > 0);
+        assert.deepEqual(result.pf2Missing, [], `PF2 Search dropped AMBA-tracked content in ${tier.id}`);
+        return;
+      }
+      const { text } = pf2ModelText(tier.record);
+      const missing = missingPatterns(text, tier.mustContain ?? []);
+      assert.deepEqual(missing, [], `PF2 Search dropped required content in ${tier.id}`);
     });
   }
 
