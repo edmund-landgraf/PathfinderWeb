@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { creatureCardModel, creatureSupplementalSections, supplementalSectionRows, buildPf2StatCardSvg } from './buildPf2StatCard.js';
-import { CREATURE_STAT_CARD_MIN_WIDTH, CREATURE_STAT_CARD_WIDTH, creatureStatCardWidth } from './statCardLayout.js';
+import { CREATURE_ART_HEIGHT, CREATURE_ART_WIDTH, CREATURE_STAT_CARD_MIN_WIDTH, CREATURE_STAT_CARD_WIDTH, creatureArtBounds, creatureStatCardWidth } from './statCardLayout.js';
 
 globalThis.File ??= File;
 
@@ -23,6 +23,23 @@ test('creature Card 2 SVG reflows to a narrower width when asked', async () => {
   );
   assert.equal(file.statCardWidth, 480);
   assert.match(await file.text(), /width="480"/);
+});
+
+test('creature Card 2 art bounds shrink with a narrow card', async () => {
+  const wide = creatureArtBounds(CREATURE_STAT_CARD_WIDTH);
+  assert.deepEqual(wide, { x: 446, y: 18, width: CREATURE_ART_WIDTH, height: CREATURE_ART_HEIGHT });
+  const narrow = creatureArtBounds(CREATURE_STAT_CARD_MIN_WIDTH);
+  assert.ok(narrow.width < CREATURE_ART_WIDTH);
+  assert.ok(narrow.x - 16 - 18 >= 160);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const art = new File([png], 'art.png', { type: 'image/png' });
+  const svg = await (await buildPf2StatCardSvg(
+    { Name: 'Narrow Art', Level: 1, RawMD: '## Narrow Art Creature 1\n\n**HP** 8' },
+    art,
+    { width: CREATURE_STAT_CARD_MIN_WIDTH }
+  )).text();
+  assert.match(svg, new RegExp(`id="stat-card-art-frame"[^>]*width="${narrow.width}" height="${narrow.height}"`));
+  assert.doesNotMatch(svg, /id="stat-card-art-frame"[^>]*width="296"/);
 });
 
 test('peer creature headings without AoN links become supplemental sections', () => {

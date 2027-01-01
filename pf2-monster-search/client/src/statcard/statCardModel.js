@@ -124,6 +124,20 @@ function tokenizeMergeParts(value) {
     .filter(Boolean);
 }
 
+function mergeTokenKey(part) {
+  return tidyStatValue(part).toLowerCase().replace(/\s*[+\u2212\u2013-]\d+.*$/, "").trim();
+}
+
+function appendMissingListParts(markdown, column) {
+  const md = tidyStatValue(markdown);
+  const seen = new Set(tokenizeMergeParts(md).map(mergeTokenKey).filter(Boolean));
+  const extras = tokenizeMergeParts(column).filter((part) => {
+    const key = mergeTokenKey(part);
+    return key && !seen.has(key) && !md.toLowerCase().includes(part.toLowerCase());
+  });
+  return extras.length ? `${md}, ${extras.join(", ")}` : md;
+}
+
 function hasStatModifier(value) {
   return /(?:^|[\s,;])[+\u2212\u2013-]\d/.test(String(value ?? ""));
 }
@@ -158,11 +172,10 @@ export function mergeColumnIntoMarkdown(label, markdown, column) {
     if (/\b(?:Immunities|Weaknesses|Resistances|HP|AC|Speed)\b/i.test(col) && !new RegExp(`^${label}\\b`, "i").test(col)) {
       return md;
     }
-    if (hasQualifier(md) || md.length >= col.length) {
-      const extras = tokenizeMergeParts(col).filter((part) => !md.toLowerCase().includes(part.toLowerCase()));
-      return extras.length ? `${md}, ${extras.join(", ")}` : md;
-    }
-    if (hasQualifier(col) || colHasMod) return col;
+    if (label === "Skills" && !mdHasMod && colHasMod) return col;
+    const merged = appendMissingListParts(md, col);
+    if (merged !== md) return merged;
+    if (!hasQualifier(md) && !mdHasMod && (hasQualifier(col) || colHasMod) && col.length > md.length) return col;
     return md;
   }
   if (MERGE_QUALIFIER_LABELS.has(label)) {

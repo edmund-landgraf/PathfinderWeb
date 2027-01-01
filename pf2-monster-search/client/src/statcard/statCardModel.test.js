@@ -137,6 +137,21 @@ test('speed and save qualifiers stay with markdown when SQL is a bare value', ()
   assert.equal(mergeColumnIntoMarkdown('Speed', '25 feet', '25 feet, swim 20 feet'), '25 feet, swim 20 feet');
 });
 
+test('SQL list extras fill markdown that omitted catalog tokens', () => {
+  assert.equal(mergeColumnIntoMarkdown('Languages', 'Common', 'Common, Sylvan, Druidic'), 'Common, Sylvan, Druidic');
+  assert.equal(mergeColumnIntoMarkdown('Immunities', 'poison', 'mental, poison'), 'poison, mental');
+  assert.equal(mergeColumnIntoMarkdown('Languages', 'Common, Sylvan', 'Common'), 'Common, Sylvan');
+  const model = apiStatCardModel({
+    Name: 'List Probe',
+    Level: 2,
+    Languages: 'Common, Sylvan, Druidic',
+    Immunities: 'mental, poison',
+    RawMD: '## List Probe Creature 2\n\n**Languages** Common\n\n**Immunities** poison\n\n**HP** 12',
+  });
+  assert.equal(model.rows.find((row) => row.label === 'Languages')?.value, 'Common, Sylvan, Druidic');
+  assert.equal(model.rows.find((row) => row.label === 'Immunities')?.value, 'poison, mental');
+});
+
 test('split creature heading still includes attacks and abilities', () => {
   const model = apiStatCardModel({ Name: 'Ashvine Guardian', Level: 2, RawMD: ashvine, HP: 30, Speed: '25 feet' });
   const labels = model.rows.map((row) => row.label);
