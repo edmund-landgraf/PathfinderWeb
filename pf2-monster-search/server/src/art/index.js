@@ -3,6 +3,19 @@ import { parseArtPasswords, matchArtPassword, signArtToken, verifyArtToken } fro
 import { createRateLimiter } from './rateLimit.js';
 import { decodeUploadBody, sanitizeImage, imageSlot } from './imageCheck.js';
 import { SCHEMA_SQL, TARGETS, readCurrentArt, writeArt, LIST_COLUMNS, artBasePath } from './store.js';
+import { createStoredThumbnail } from '../userMonsterImages.js';
+
+function displayArtBuffer(prev, { image, slot, otherSlot, otherImage }) {
+  if (!slot) return image;
+  const opaque = slot === 'opaque' ? image : otherSlot === 'opaque' ? otherImage : prev.opaque;
+  const transparent = slot === 'transparent' ? image : otherSlot === 'transparent' ? otherImage : prev.transparent;
+  return opaque || transparent || image;
+}
+
+async function thumbnailForUserMonster(type, imageBytes) {
+  if (type !== 'user-monster' || !imageBytes) return null;
+  return createStoredThumbnail(imageBytes);
+}
 
 const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? '') !== '' ? Number(v) : d);
 const LIVE = ['pending', 'approved', 'auto_approved'];
@@ -173,8 +186,10 @@ export function createArtGuardrails(opts) {
             }
           }
         }
+        const display = displayArtBuffer(prev, { image: image.buffer, slot, otherSlot, otherImage });
+        const thumb = await thumbnailForUserMonster(type, display);
         const written = await writeArt(new sql.Request(tx), sql, type, id, {
-          image: image.buffer, contentType: image.contentType, rowExists: prev.rowExists,
+          image: image.buffer, thumb, contentType: image.contentType, rowExists: prev.rowExists,
           slot, otherSlot, otherImage, otherContentType
         });
         if (type !== 'monster' && written.rowsAffected?.[0] !== 1) {
@@ -238,8 +253,9 @@ export function createArtGuardrails(opts) {
         .query('SELECT PrevImage, PrevThumbnail, PrevContentType, PrevRowExisted, ImageSlot FROM pf2.ArtUpload WHERE ArtUploadId = @uid;');
       const f = full.recordset[0];
       const cur = await readCurrentArt(new sql.Request(tx), row.TargetType, row.TargetId);
+      const restoredThumb = f.PrevThumbnail || await thumbnailForUserMonster(row.TargetType, f.PrevImage);
       await writeArt(new sql.Request(tx), sql, row.TargetType, row.TargetId, {
-        image: f.PrevImage, thumb: f.PrevThumbnail, contentType: f.PrevContentType,
+        image: f.PrevImage, thumb: restoredThumb, contentType: f.PrevContentType,
         rowExists: cur.rowExists,
         slot: f.ImageSlot || null,
         deleteRow: row.TargetType === 'monster' && !f.PrevImage && !f.PrevRowExisted && cur.rowExists && !f.ImageSlot

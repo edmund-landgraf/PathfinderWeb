@@ -64,6 +64,16 @@ BEGIN
 END
 GO
 
+IF COL_LENGTH(N'pf2.UserMonster', N'OpaqueImage') IS NULL
+    ALTER TABLE pf2.UserMonster ADD OpaqueImage varbinary(max) NULL;
+IF COL_LENGTH(N'pf2.UserMonster', N'TransparentImage') IS NULL
+    ALTER TABLE pf2.UserMonster ADD TransparentImage varbinary(max) NULL;
+IF COL_LENGTH(N'pf2.UserMonster', N'OpaqueContentType') IS NULL
+    ALTER TABLE pf2.UserMonster ADD OpaqueContentType nvarchar(100) NULL;
+IF COL_LENGTH(N'pf2.UserMonster', N'TransparentContentType') IS NULL
+    ALTER TABLE pf2.UserMonster ADD TransparentContentType nvarchar(100) NULL;
+GO
+
 IF NOT EXISTS (
     SELECT 1
     FROM sys.indexes
@@ -89,7 +99,40 @@ BEGIN
 END
 GO
 
+IF OBJECT_ID(N'pf2.UserMonsterImage', N'U') IS NULL
+BEGIN
+    CREATE TABLE pf2.UserMonsterImage (
+        UserMonsterId int NOT NULL CONSTRAINT PK_UserMonsterImage PRIMARY KEY,
+        UserMonsterImage varbinary(max) NULL,
+        UserMonsterThumbnail varbinary(max) NULL,
+        ImageContentType nvarchar(100) NULL,
+        OpaqueImage varbinary(max) NULL,
+        TransparentImage varbinary(max) NULL,
+        OpaqueContentType nvarchar(100) NULL,
+        TransparentContentType nvarchar(100) NULL,
+        CONSTRAINT FK_UserMonsterImage_UserMonster
+            FOREIGN KEY (UserMonsterId) REFERENCES pf2.UserMonster (UserMonsterId)
+            ON DELETE CASCADE
+    );
+END
+GO
+
+INSERT INTO pf2.UserMonsterImage (
+    UserMonsterId, UserMonsterImage, ImageContentType,
+    OpaqueImage, TransparentImage, OpaqueContentType, TransparentContentType
+)
+SELECT
+    um.UserMonsterId, um.Image, um.ImageContentType,
+    um.OpaqueImage, um.TransparentImage, um.OpaqueContentType, um.TransparentContentType
+FROM pf2.UserMonster um
+WHERE (um.Image IS NOT NULL OR um.OpaqueImage IS NOT NULL OR um.TransparentImage IS NOT NULL)
+  AND NOT EXISTS (
+      SELECT 1 FROM pf2.UserMonsterImage i WHERE i.UserMonsterId = um.UserMonsterId
+  );
+GO
+
 SELECT
     OBJECT_ID(N'pf2.UserMonster') AS UserMonsterObjectId,
-    (SELECT COUNT(*) FROM pf2.UserMonster) AS RowCount;
+    OBJECT_ID(N'pf2.UserMonsterImage') AS UserMonsterImageObjectId,
+    (SELECT COUNT(*) FROM pf2.UserMonster) AS UserMonsterCount;
 GO

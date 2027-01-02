@@ -1,4 +1,5 @@
 // SQL for pf2.ArtUpload (audit + review queue) and for reading/writing art on both targets.
+// Custom creature portraits and thumbnails live in pf2.UserMonsterImage, keyed 1:1 by UserMonsterId.
 export const TARGETS = {
   monster: { exists: 'SELECT 1 AS ok FROM pf2.Monster WHERE MonsterId = @id' },
   'user-monster': { exists: 'SELECT 1 AS ok FROM pf2.UserMonster WHERE UserMonsterId = @id' },
@@ -74,7 +75,37 @@ IF COL_LENGTH(N'pf2.UserMonster', N'TransparentImage') IS NULL
 IF COL_LENGTH(N'pf2.UserMonster', N'OpaqueContentType') IS NULL
   ALTER TABLE pf2.UserMonster ADD OpaqueContentType nvarchar(100) NULL;
 IF COL_LENGTH(N'pf2.UserMonster', N'TransparentContentType') IS NULL
-  ALTER TABLE pf2.UserMonster ADD TransparentContentType nvarchar(100) NULL;`;
+  ALTER TABLE pf2.UserMonster ADD TransparentContentType nvarchar(100) NULL;
+
+IF OBJECT_ID(N'pf2.UserMonsterImage', N'U') IS NULL
+BEGIN
+  CREATE TABLE pf2.UserMonsterImage (
+    UserMonsterId int NOT NULL CONSTRAINT PK_UserMonsterImage PRIMARY KEY,
+    UserMonsterImage varbinary(max) NULL,
+    UserMonsterThumbnail varbinary(max) NULL,
+    ImageContentType nvarchar(100) NULL,
+    OpaqueImage varbinary(max) NULL,
+    TransparentImage varbinary(max) NULL,
+    OpaqueContentType nvarchar(100) NULL,
+    TransparentContentType nvarchar(100) NULL,
+    CONSTRAINT FK_UserMonsterImage_UserMonster
+      FOREIGN KEY (UserMonsterId) REFERENCES pf2.UserMonster (UserMonsterId)
+      ON DELETE CASCADE
+  );
+END;
+
+INSERT INTO pf2.UserMonsterImage (
+  UserMonsterId, UserMonsterImage, ImageContentType,
+  OpaqueImage, TransparentImage, OpaqueContentType, TransparentContentType
+)
+SELECT
+  um.UserMonsterId, um.Image, um.ImageContentType,
+  um.OpaqueImage, um.TransparentImage, um.OpaqueContentType, um.TransparentContentType
+FROM pf2.UserMonster um
+WHERE (um.Image IS NOT NULL OR um.OpaqueImage IS NOT NULL OR um.TransparentImage IS NOT NULL)
+  AND NOT EXISTS (
+    SELECT 1 FROM pf2.UserMonsterImage i WHERE i.UserMonsterId = um.UserMonsterId
+  );`;
 
 export async function readCurrentArt(request, type, id) {
   request.input('id', id);
@@ -95,24 +126,45 @@ export async function readCurrentArt(request, type, id) {
       transparentType: null
     };
   }
-  const table = type === 'user-equipment' ? 'pf2.UserEquipment' : 'pf2.UserMonster';
-  const idColumn = type === 'user-equipment' ? 'UserEquipmentId' : 'UserMonsterId';
-  const slotColumns = type === 'user-monster'
-    ? ', OpaqueImage, TransparentImage, OpaqueContentType, TransparentContentType'
-    : '';
+  if (type === 'user-monster') {
+    const r = await request.query(`
+      SELECT
+        um.UserMonsterId,
+        CASE WHEN i.UserMonsterId IS NULL THEN um.Image ELSE i.UserMonsterImage END AS Image,
+        i.UserMonsterThumbnail AS Thumb,
+        CASE WHEN i.UserMonsterId IS NULL THEN um.ImageContentType ELSE i.ImageContentType END AS ContentType,
+        CASE WHEN i.UserMonsterId IS NULL THEN um.OpaqueImage ELSE i.OpaqueImage END AS OpaqueImage,
+        CASE WHEN i.UserMonsterId IS NULL THEN um.TransparentImage ELSE i.TransparentImage END AS TransparentImage,
+        CASE WHEN i.UserMonsterId IS NULL THEN um.OpaqueContentType ELSE i.OpaqueContentType END AS OpaqueContentType,
+        CASE WHEN i.UserMonsterId IS NULL THEN um.TransparentContentType ELSE i.TransparentContentType END AS TransparentContentType
+      FROM pf2.UserMonster um WITH (UPDLOCK, HOLDLOCK)
+      LEFT JOIN pf2.UserMonsterImage i WITH (UPDLOCK, HOLDLOCK) ON i.UserMonsterId = um.UserMonsterId
+      WHERE um.UserMonsterId = @id;`);
+    const row = r.recordset?.[0];
+    return {
+      rowExists: Boolean(row),
+      image: row?.Image || null,
+      thumb: row?.Thumb || null,
+      contentType: row?.ContentType || null,
+      opaque: row?.OpaqueImage || null,
+      transparent: row?.TransparentImage || null,
+      opaqueType: row?.OpaqueContentType || null,
+      transparentType: row?.TransparentContentType || null
+    };
+  }
   const r = await request.query(`
-    SELECT Image, ImageContentType AS ContentType${slotColumns}
-    FROM ${table} WITH (UPDLOCK, HOLDLOCK) WHERE ${idColumn} = @id;`);
+    SELECT Image, ImageContentType AS ContentType
+    FROM pf2.UserEquipment WITH (UPDLOCK, HOLDLOCK) WHERE UserEquipmentId = @id;`);
   const row = r.recordset?.[0];
   return {
     rowExists: Boolean(row),
     image: row?.Image || null,
     thumb: null,
     contentType: row?.ContentType || null,
-    opaque: row?.OpaqueImage || null,
-    transparent: row?.TransparentImage || null,
-    opaqueType: row?.OpaqueContentType || null,
-    transparentType: row?.TransparentContentType || null
+    opaque: null,
+    transparent: null,
+    opaqueType: null,
+    transparentType: null
   };
 }
 
@@ -155,8 +207,6 @@ export async function writeArt(request, sql, type, id, { image, thumb, contentTy
     if (rowExists) return request.query('UPDATE pf2.MonsterImage SET MonsterImage = @image, MonsterThumbnail = @thumb WHERE MonsterID = @id;');
     return request.query('INSERT INTO pf2.MonsterImage (MonsterID, MonsterImage, MonsterThumbnail) VALUES (@id, @image, @thumb);');
   }
-  const table = type === 'user-equipment' ? 'pf2.UserEquipment' : 'pf2.UserMonster';
-  const idColumn = type === 'user-equipment' ? 'UserEquipmentId' : 'UserMonsterId';
   if (type === 'user-monster' && slot) {
     const legacyImage = `COALESCE(
       CASE WHEN @slot = N'opaque' THEN @image WHEN @otherSlot = N'opaque' THEN @other ELSE OpaqueImage END,
@@ -164,18 +214,44 @@ export async function writeArt(request, sql, type, id, { image, thumb, contentTy
     const legacyType = `COALESCE(
       CASE WHEN @slot = N'opaque' THEN @ct WHEN @otherSlot = N'opaque' THEN @otherCt ELSE OpaqueContentType END,
       CASE WHEN @slot = N'transparent' THEN @ct WHEN @otherSlot = N'transparent' THEN @otherCt ELSE TransparentContentType END)`;
-    return request.query(`UPDATE pf2.UserMonster SET ${SLOT_ASSIGN},
-      OpaqueContentType = CASE WHEN @slot = N'opaque' THEN @ct WHEN @otherSlot = N'opaque' THEN @otherCt ELSE OpaqueContentType END,
-      TransparentContentType = CASE WHEN @slot = N'transparent' THEN @ct WHEN @otherSlot = N'transparent' THEN @otherCt ELSE TransparentContentType END,
-      Image = ${legacyImage}, ImageContentType = ${legacyType}, UpdatedAt = SYSUTCDATETIME()
-      WHERE UserMonsterId = @id;`);
+    return request.query(`
+      MERGE pf2.UserMonsterImage AS target
+      USING (SELECT @id AS UserMonsterId) AS src
+      ON target.UserMonsterId = src.UserMonsterId
+      WHEN MATCHED THEN
+        UPDATE SET ${SLOT_ASSIGN},
+          OpaqueContentType = CASE WHEN @slot = N'opaque' THEN @ct WHEN @otherSlot = N'opaque' THEN @otherCt ELSE OpaqueContentType END,
+          TransparentContentType = CASE WHEN @slot = N'transparent' THEN @ct WHEN @otherSlot = N'transparent' THEN @otherCt ELSE TransparentContentType END,
+          UserMonsterImage = ${legacyImage}, ImageContentType = ${legacyType}, UserMonsterThumbnail = @thumb
+      WHEN NOT MATCHED THEN
+        INSERT (
+          UserMonsterId, UserMonsterImage, UserMonsterThumbnail, ImageContentType,
+          OpaqueImage, TransparentImage, OpaqueContentType, TransparentContentType)
+        VALUES (
+          @id, @image, @thumb, @ct,
+          CASE WHEN @slot = N'opaque' THEN @image ELSE @other END,
+          CASE WHEN @slot = N'transparent' THEN @image ELSE @other END,
+          CASE WHEN @slot = N'opaque' THEN @ct ELSE @otherCt END,
+          CASE WHEN @slot = N'transparent' THEN @ct ELSE @otherCt END);`);
   }
-  if (type === 'user-monster' && clearSlots) {
+  if (type === 'user-monster' && (clearSlots || !image)) {
+    await request.query(`DELETE FROM pf2.UserMonsterImage WHERE UserMonsterId = @id;`);
     return request.query(`UPDATE pf2.UserMonster SET Image = NULL, ImageContentType = NULL,
       OpaqueImage = NULL, TransparentImage = NULL, OpaqueContentType = NULL, TransparentContentType = NULL,
       UpdatedAt = SYSUTCDATETIME() WHERE UserMonsterId = @id;`);
   }
-  return request.query(`UPDATE ${table} SET Image = @image, ImageContentType = @ct, UpdatedAt = SYSUTCDATETIME() WHERE ${idColumn} = @id;`);
+  if (type === 'user-monster') {
+    return request.query(`
+      MERGE pf2.UserMonsterImage AS target
+      USING (SELECT @id AS UserMonsterId) AS src
+      ON target.UserMonsterId = src.UserMonsterId
+      WHEN MATCHED THEN
+        UPDATE SET UserMonsterImage = @image, UserMonsterThumbnail = @thumb, ImageContentType = @ct
+      WHEN NOT MATCHED THEN
+        INSERT (UserMonsterId, UserMonsterImage, UserMonsterThumbnail, ImageContentType)
+        VALUES (@id, @image, @thumb, @ct);`);
+  }
+  return request.query(`UPDATE pf2.UserEquipment SET Image = @image, ImageContentType = @ct, UpdatedAt = SYSUTCDATETIME() WHERE UserEquipmentId = @id;`);
 }
 
 export const LIST_COLUMNS = `ArtUploadId, TargetType, TargetId, Action, NewSha256, NewContentType, NewBytes, NewWidth, NewHeight,

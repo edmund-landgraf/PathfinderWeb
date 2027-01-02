@@ -467,7 +467,31 @@ function queryMonsterImageSlots(pool, ids) {
 }
 
 function queryUserMonsterImageSlots(pool, ids) {
-  return querySlotFlags(pool, ids, 'pf2.UserMonster', 'UserMonsterId');
+  return queryUserMonsterImageSlotFlags(pool, ids);
+}
+
+async function queryUserMonsterImageSlotFlags(pool, ids) {
+  if (!ids.length) return new Map();
+  const request = pool.request();
+  const placeholders = ids.map((id, index) => {
+    const name = `usid${index}`;
+    request.input(name, sql.Int, id);
+    return `@${name}`;
+  });
+  const result = await request.query(`
+    SELECT
+      um.UserMonsterId AS Id,
+      CASE WHEN DATALENGTH(COALESCE(i.OpaqueImage, CASE WHEN i.UserMonsterId IS NULL THEN um.OpaqueImage END)) > 0 THEN 1 ELSE 0 END AS HasOpaque,
+      CASE WHEN DATALENGTH(COALESCE(i.TransparentImage, CASE WHEN i.UserMonsterId IS NULL THEN um.TransparentImage END)) > 0 THEN 1 ELSE 0 END AS HasTransparent
+    FROM pf2.UserMonster um
+    LEFT JOIN pf2.UserMonsterImage i ON i.UserMonsterId = um.UserMonsterId
+    WHERE um.UserMonsterId IN (${placeholders.join(', ')})
+  `);
+  const flags = new Map();
+  for (const row of result.recordset || []) {
+    flags.set(Number(row.Id), { opaque: Boolean(row.HasOpaque), transparent: Boolean(row.HasTransparent) });
+  }
+  return flags;
 }
 
 async function attachUserMonsterSlotUrls(pool, rows) {

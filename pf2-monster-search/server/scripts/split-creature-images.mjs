@@ -73,8 +73,8 @@ await splitTable(pool, {
 await splitTable(pool, {
   label: 'user-monster',
   idColumn: 'UserMonsterId',
-  table: 'pf2.UserMonster',
-  imageColumn: 'Image',
+  table: 'pf2.UserMonsterImage',
+  imageColumn: 'UserMonsterImage',
   typeColumn: 'ImageContentType'
 });
 console.log(counts);

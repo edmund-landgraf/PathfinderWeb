@@ -15,6 +15,17 @@ import {
   sendMonsterImageResponse,
   upsertMonsterImage
 } from './monsterImages.js';
+import {
+  USER_MONSTER_IMAGE_SCHEMA_SQL,
+  USER_MONSTER_IMAGE_URL_SQL,
+  backfillUserMonsterThumbnails,
+  clearUserMonsterImage,
+  createUserMonsterImageCache,
+  fetchUserMonsterImage,
+  forgetUserMonsterImage,
+  getCachedUserMonsterThumbnail,
+  upsertUserMonsterImage
+} from './userMonsterImages.js';
 import { freePort, isPortListening, sleep } from './freePort.mjs';
 import { createArtGuardrails } from './art/index.js';
 import { decodeUploadBody, sanitizeImage } from './art/imageCheck.js';
@@ -174,6 +185,7 @@ function recordUnlockFailure(res, ip, kind, limiter) {
 }
 
 const monsterImageCache = createMonsterImageCache();
+const userMonsterImageCache = createUserMonsterImageCache();
 
 // Art guardrails (versioned art passwords, audit, review queue). See src/art/.
 const art = createArtGuardrails({
@@ -187,6 +199,11 @@ const art = createArtGuardrails({
   isAdmin: (req) => isAdminEnabled(req),
   artUploadsEnabled: !artGloballyEnabled(),
   onImageChanged: (type, id) => {
+    if (type === 'user-monster') {
+      forgetUserMonsterImage(id);
+      userMonsterImageCache.delete(id);
+      return;
+    }
     if (type !== 'monster') return;
     forgetMissingImage(id);
     monsterImageCache.delete(id);
@@ -318,7 +335,11 @@ function ensureUserMonsterSchema(pool) {
         ALTER TABLE pf2.UserMonster ADD OpaqueContentType nvarchar(100) NULL;
       IF COL_LENGTH(N'pf2.UserMonster', N'TransparentContentType') IS NULL
         ALTER TABLE pf2.UserMonster ADD TransparentContentType nvarchar(100) NULL;
-    `).catch((err) => {
+    `).then(() => pool.request().query(USER_MONSTER_IMAGE_SCHEMA_SQL)).then(() => {
+      void backfillUserMonsterThumbnails(pool).catch((err) => {
+        console.warn('Custom creature thumbnail backfill failed:', err.message);
+      });
+    }).catch((err) => {
       userMonsterSchemaPromise = null;
       throw err;
     });
@@ -704,8 +725,7 @@ async function insertUserMonster(pool, payload) {
       IsUnique, IsNPC, Perception, Senses, Languages, Skills, Items,
       StrMod, DexMod, ConMod, IntMod, WisMod, ChaMod,
       AC, Fortitude, Reflex, Will, HP,
-      Immunities, Resistances, Weaknesses, Speed, RawMD, Image, ImageContentType,
-      OpaqueImage, OpaqueContentType, TransparentImage, TransparentContentType
+      Immunities, Resistances, Weaknesses, Speed, RawMD
     )
     OUTPUT INSERTED.UserMonsterId
     VALUES (
@@ -713,33 +733,25 @@ async function insertUserMonster(pool, payload) {
       @isUnique, @isNpc, @perception, @senses, @languages, @skills, @items,
       @strMod, @dexMod, @conMod, @intMod, @wisMod, @chaMod,
       @ac, @fortitude, @reflex, @will, @hp,
-      @immunities, @resistances, @weaknesses, @speed, @rawMD, @image, @imageContentType,
-      CASE WHEN @imageSlot = N'opaque' THEN @image END,
-      CASE WHEN @imageSlot = N'opaque' THEN @imageContentType END,
-      CASE WHEN @imageSlot = N'transparent' THEN @image END,
-      CASE WHEN @imageSlot = N'transparent' THEN @imageContentType END
+      @immunities, @resistances, @weaknesses, @speed, @rawMD
     );
   `);
-  return result.recordset?.[0]?.UserMonsterId;
+  const userMonsterId = result.recordset?.[0]?.UserMonsterId;
+  if (userMonsterId && payload.image?.buffer) {
+    await upsertUserMonsterImage(pool, userMonsterId, {
+      image: payload.image.buffer,
+      contentType: payload.image.contentType,
+      slot: payload.image.transparent ? 'transparent' : 'opaque'
+    });
+  }
+  return userMonsterId;
 }
 
 async function updateUserMonster(pool, userMonsterId, payload) {
   const includeImage = Boolean(payload.image?.buffer);
-  const request = bindUserMonsterInputs(pool.request(), payload, { includeImage });
+  const request = bindUserMonsterInputs(pool.request(), payload, { includeImage: false });
   request.input('userMonsterId', sql.Int, userMonsterId);
-  const imageSql = includeImage
-    ? `,
-        OpaqueImage = CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END,
-        OpaqueContentType = CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END,
-        TransparentImage = CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END,
-        TransparentContentType = CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END,
-        Image = COALESCE(
-          CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END,
-          CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END),
-        ImageContentType = COALESCE(
-          CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END,
-          CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END)`
-    : '';
+  const imageSql = '';
 
   const result = await request.query(`
     UPDATE pf2.UserMonster
@@ -781,7 +793,17 @@ async function updateUserMonster(pool, userMonsterId, payload) {
     WHERE UserMonsterId = @userMonsterId;
   `);
 
-  return Boolean(result.rowsAffected?.[0]);
+  const updated = Boolean(result.rowsAffected?.[0]);
+  if (updated && includeImage) {
+    await upsertUserMonsterImage(pool, userMonsterId, {
+      image: payload.image.buffer,
+      contentType: payload.image.contentType,
+      slot: payload.image.transparent ? 'transparent' : 'opaque'
+    });
+    forgetUserMonsterImage(userMonsterId);
+    userMonsterImageCache.delete(userMonsterId);
+  }
+  return updated;
 }
 
 async function userMonsterExists(pool, userMonsterId) {
@@ -1184,7 +1206,7 @@ function addMissingArtFilter(where, debugParams, value) {
   debugParams.missingArt = {
     type: 'exists',
     value: true,
-    column: 'vwMonsterImagePresent / UserMonster.Image'
+    column: 'vwMonsterImagePresent / UserMonsterImage'
   };
 }
 
@@ -2572,7 +2594,7 @@ function buildCreatureSourceSql({
   const canonTextSql = creatureTextSelect('ms', textColumns);
   const userTextSql = creatureTextSelect('um', textColumns);
   const userImageSql = touchUserImage
-    ? `CASE WHEN um.Image IS NULL THEN NULL ELSE CONCAT(N'/api/user-monsters/', um.UserMonsterId, N'/image/thumb') END`
+    ? USER_MONSTER_IMAGE_URL_SQL
     : 'CAST(NULL AS nvarchar(400))';
   const canonWhereSql = canonWhere.length ? `WHERE ${canonWhere.join(' AND ')}` : '';
   const userWhereSql = userWhere.length ? `WHERE ${userWhere.join(' AND ')}` : '';
@@ -3090,7 +3112,11 @@ async function fetchUserMonsterById(pool, userMonsterId) {
         SourcePage,
         IsUnique,
         IsNPC,
-        CASE WHEN Image IS NULL THEN NULL ELSE CONCAT(N'/api/user-monsters/', UserMonsterId, N'/image/thumb') END AS ImageUrl,
+        CASE WHEN EXISTS (
+          SELECT 1 FROM pf2.UserMonsterImage i
+          WHERE i.UserMonsterId = pf2.UserMonster.UserMonsterId
+            AND (i.UserMonsterImage IS NOT NULL OR i.OpaqueImage IS NOT NULL OR i.TransparentImage IS NOT NULL)
+        ) OR Image IS NOT NULL THEN CONCAT(N'/api/user-monsters/', UserMonsterId, N'/image/thumb') END AS ImageUrl,
         Perception,
         Senses,
         Languages,
@@ -3298,7 +3324,11 @@ app.get('/api/user-monsters', async (req, res) => {
           AC,
           Perception,
           Speed,
-          CASE WHEN Image IS NULL THEN NULL ELSE CONCAT(N'/api/user-monsters/', UserMonsterId, N'/image/thumb') END AS ImageUrl,
+          CASE WHEN EXISTS (
+            SELECT 1 FROM pf2.UserMonsterImage i
+            WHERE i.UserMonsterId = pf2.UserMonster.UserMonsterId
+              AND (i.UserMonsterImage IS NOT NULL OR i.OpaqueImage IS NOT NULL OR i.TransparentImage IS NOT NULL)
+          ) OR Image IS NOT NULL THEN CONCAT(N'/api/user-monsters/', UserMonsterId, N'/image/thumb') END AS ImageUrl,
           UpdatedAt,
           COUNT(*) OVER() AS TotalCount
         FROM pf2.UserMonster
@@ -3520,45 +3550,45 @@ app.patch('/api/user-monsters/:userMonsterId', async (req, res) => {
       sets.push(`${field.column} = @${param}`);
     }
 
-    if (storedImage) {
-      const image = storedImage;
-      if (image.buffer) {
-        request.input('image', sql.VarBinary(sql.MAX), image.buffer);
-        request.input('imageContentType', sql.NVarChar(100), image.contentType);
-        request.input('imageSlot', sql.NVarChar(20), image.transparent ? 'transparent' : 'opaque');
-        sets.push(
-          `OpaqueImage = CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END`,
-          `OpaqueContentType = CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END`,
-          `TransparentImage = CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END`,
-          `TransparentContentType = CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END`,
-          `Image = COALESCE(CASE WHEN @imageSlot = N'opaque' THEN @image ELSE OpaqueImage END, CASE WHEN @imageSlot = N'transparent' THEN @image ELSE TransparentImage END)`,
-          `ImageContentType = COALESCE(CASE WHEN @imageSlot = N'opaque' THEN @imageContentType ELSE OpaqueContentType END, CASE WHEN @imageSlot = N'transparent' THEN @imageContentType ELSE TransparentContentType END)`
-        );
-      } else {
-        sets.push('Image = NULL', 'ImageContentType = NULL', 'OpaqueImage = NULL', 'TransparentImage = NULL', 'OpaqueContentType = NULL', 'TransparentContentType = NULL');
-      }
-    }
   } catch (err) {
     res.status(err.statusCode || 400).json({ error: getErrorMessage(err) });
     return;
   }
 
-  if (!sets.length) {
+  if (!sets.length && !storedImage) {
     res.status(400).json({ error: 'No fields to update.' });
     return;
   }
 
   try {
-    const result = await request.query(`
-      UPDATE pf2.UserMonster
-      SET ${sets.join(', ')}, UpdatedAt = SYSUTCDATETIME()
-      WHERE UserMonsterId = @userMonsterId;
-    `);
-    if (!result.rowsAffected?.[0]) {
+    if (sets.length) {
+      const result = await request.query(`
+        UPDATE pf2.UserMonster
+        SET ${sets.join(', ')}, UpdatedAt = SYSUTCDATETIME()
+        WHERE UserMonsterId = @userMonsterId;
+      `);
+      if (!result.rowsAffected?.[0]) {
+        res.status(404).json({ error: 'User monster not found' });
+        return;
+      }
+    } else if (!await userMonsterExists(pool, userMonsterId)) {
       res.status(404).json({ error: 'User monster not found' });
       return;
     }
-    if (storedImage?.buffer) await art.recordImageAudit(req, 'user-monster', userMonsterId, storedImage);
+    if (storedImage?.buffer) {
+      await upsertUserMonsterImage(pool, userMonsterId, {
+        image: storedImage.buffer,
+        contentType: storedImage.contentType,
+        slot: storedImage.transparent ? 'transparent' : 'opaque'
+      });
+      forgetUserMonsterImage(userMonsterId);
+      userMonsterImageCache.delete(userMonsterId);
+      await art.recordImageAudit(req, 'user-monster', userMonsterId, storedImage);
+    } else if (storedImage && !storedImage.buffer) {
+      await clearUserMonsterImage(pool, userMonsterId);
+      forgetUserMonsterImage(userMonsterId);
+      userMonsterImageCache.delete(userMonsterId);
+    }
     const row = await fetchUserMonsterById(pool, userMonsterId);
     if (expectedRawMd !== undefined && (row?.RawMD ?? null) !== expectedRawMd) {
       res.status(409).json({ error: 'RawMD was not saved.', code: 'NOT_PERSISTED' });
@@ -3629,20 +3659,14 @@ app.delete('/api/user-monsters/:userMonsterId/image', async (req, res) => {
   try {
     const pool = await getPool();
     await ensureUserMonsterSchema(pool);
-    const result = await pool.request()
-      .input('userMonsterId', sql.Int, userMonsterId)
-      .query(`
-        UPDATE pf2.UserMonster
-        SET Image = NULL, ImageContentType = NULL,
-            OpaqueImage = NULL, TransparentImage = NULL,
-            OpaqueContentType = NULL, TransparentContentType = NULL,
-            UpdatedAt = SYSUTCDATETIME()
-        WHERE UserMonsterId = @userMonsterId;
-      `);
-    if (!result.rowsAffected?.[0]) {
+    const exists = await userMonsterExists(pool, userMonsterId);
+    if (!exists) {
       res.status(404).json({ error: 'User monster not found' });
       return;
     }
+    await clearUserMonsterImage(pool, userMonsterId);
+    forgetUserMonsterImage(userMonsterId);
+    userMonsterImageCache.delete(userMonsterId);
     res.status(204).send();
   } catch (err) {
     logError(err);
@@ -3711,29 +3735,14 @@ async function sendUserMonsterImage(req, res, { cacheControl }) {
       res.status(400).json({ error: 'slot must be opaque or transparent' });
       return;
     }
-    const imageColumn = slot === 'opaque' ? 'OpaqueImage' : slot === 'transparent' ? 'TransparentImage' : 'Image';
-    const typeColumn = slot === 'opaque' ? 'OpaqueContentType' : slot === 'transparent' ? 'TransparentContentType' : 'ImageContentType';
-    const result = await pool.request()
-      .input('userMonsterId', sql.Int, userMonsterId)
-      .query(`
-        SELECT ${imageColumn} AS Image, ${typeColumn} AS ImageContentType
-        FROM pf2.UserMonster
-        WHERE UserMonsterId = @userMonsterId
-          AND ${imageColumn} IS NOT NULL;
-      `);
-
-    const buffer = result.recordset?.[0]?.Image;
-    if (!buffer?.length) {
+    const image = await fetchUserMonsterImage(pool, userMonsterId, slot);
+    if (!image?.buffer?.length) {
       res.setHeader('Cache-Control', imageCacheControl('public, max-age=300'));
       res.status(404).json({ error: 'User monster image not found' });
       return;
     }
 
-    sendMonsterImageResponse(res, {
-      buffer,
-      contentType: result.recordset[0].ImageContentType || detectImageContentType(buffer),
-      byteLength: buffer.length
-    }, { cacheControl });
+    sendMonsterImageResponse(res, image, { cacheControl });
   } catch (err) {
     logError(err);
     res.status(500).json({ error: getErrorMessage(err) });
@@ -3750,8 +3759,33 @@ app.put('/api/user-monsters/:userMonsterId/image', (req, res) => {
   return userMonsterImageUpload(req, res);
 });
 
-app.get('/api/user-monsters/:userMonsterId/image/thumb', (req, res) => {
-  sendUserMonsterImage(req, res, { cacheControl: imageCacheControl('public, max-age=86400') });
+app.get('/api/user-monsters/:userMonsterId/image/thumb', async (req, res) => {
+  const userMonsterId = Number(req.params.userMonsterId);
+  if (!Number.isInteger(userMonsterId) || userMonsterId <= 0) {
+    res.status(400).json({ error: 'Invalid userMonsterId' });
+    return;
+  }
+  if (art.hidePending(req, 'user-monster', userMonsterId)) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).json({ error: 'User monster image not found' });
+    return;
+  }
+  try {
+    const pool = await getPool();
+    await ensureUserMonsterSchema(pool);
+    const image = await getCachedUserMonsterThumbnail(pool, userMonsterImageCache, userMonsterId);
+    if (!image) {
+      res.setHeader('Cache-Control', imageCacheControl('public, max-age=300'));
+      res.status(404).json({ error: 'User monster image not found' });
+      return;
+    }
+    sendMonsterImageResponse(res, image, {
+      cacheControl: art.cacheControlFor('user-monster', userMonsterId, imageCacheControl('public, max-age=86400'))
+    });
+  } catch (err) {
+    logError(err);
+    res.status(500).json({ error: getErrorMessage(err) });
+  }
 });
 
 app.get('/api/user-monsters/:userMonsterId/image', (req, res) => {

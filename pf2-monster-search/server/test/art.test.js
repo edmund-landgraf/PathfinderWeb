@@ -129,23 +129,21 @@ function customArtFixture({ deleted = false, zeroUpdate = false, auditFailure = 
     async query(statement) {
       if (statement.includes("OBJECT_ID(N'pf2.ArtUpload'")) return {};
       if (statement.startsWith('SELECT 1 AS ok')) return { recordset: [{ ok: 1 }] };
-      if (statement.includes('FROM pf2.UserMonster WITH (UPDLOCK, HOLDLOCK)')) {
+      if (statement.includes('FROM pf2.UserMonster um WITH (UPDLOCK, HOLDLOCK)')) {
         assert.ok(this.tx?.active);
         events.push('locked-read');
         // A stat editor committed while the image was being prepared.
         row.HP = 31;
         row.RawMD = 'concurrent stat edit';
-        return { recordset: deleted ? [] : [{ Image: row.Image, ContentType: row.ImageContentType }] };
+        return { recordset: deleted ? [] : [{ UserMonsterId: 42, Image: row.Image, ContentType: row.ImageContentType }] };
       }
-      if (statement.startsWith('UPDATE pf2.UserMonster')) {
+      if (statement.includes('MERGE pf2.UserMonsterImage')) {
         assert.ok(this.tx?.active);
-        assert.match(statement, /^UPDATE pf2\.UserMonster SET /);
-        assert.match(statement, /OpaqueImage/);
-        assert.match(statement, /TransparentImage/);
-        assert.match(statement, /WHERE UserMonsterId = @id;/);
+        assert.match(statement, /UserMonsterThumbnail/);
+        assert.match(statement, /UserMonsterImage/);
         events.push('image-update');
         if (zeroUpdate) return { rowsAffected: [0] };
-        this.tx.next = { ...row, Image: this.params.image, ImageContentType: this.params.ct };
+        this.tx.next = { ...row, Image: this.params.image, ImageContentType: this.params.ct, Thumb: this.params.thumb };
         return { rowsAffected: [1] };
       }
       if (statement.includes('INSERT INTO pf2.ArtUpload')) {
@@ -191,6 +189,7 @@ test('custom artwork changes only image fields, preserving an intervening stat e
   assert.equal(res.body.byteLength, fixture.row().Image.length);
   assert.equal(fixture.audit().sha, digest);
   assert.equal(fixture.audit().prevImage.toString(), 'old');
+  assert.ok(fixture.row().Thumb?.length);
 });
 
 test('custom artwork rejects stat fields and competing image payloads before database access', async () => {
